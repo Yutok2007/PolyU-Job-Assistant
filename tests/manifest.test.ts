@@ -1,0 +1,33 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+
+interface ExtensionManifest {
+  manifest_version: number;
+  version: string;
+  permissions: string[];
+  host_permissions: string[];
+  content_scripts: Array<{ matches: string[]; js: string[]; run_at: string }>;
+}
+
+const manifest = JSON.parse(
+  readFileSync(resolve(process.cwd(), "public/manifest.json"), "utf8"),
+) as ExtensionManifest;
+
+describe("authenticated Job Board manifest access", () => {
+  it("injects the assistant on every HTTPS Job Board route after login", () => {
+    expect(manifest.manifest_version).toBe(3);
+    expect(manifest.version).toBe("0.7.1");
+    expect(manifest.host_permissions).toContain("https://jobboard-sao.polyu.edu.hk/*");
+    expect(manifest.content_scripts).toContainEqual({
+      matches: ["https://jobboard-sao.polyu.edu.hk/*"],
+      js: ["content.js"],
+      run_at: "document_idle",
+    });
+  });
+
+  it("has the active-tab permission used by the connection health check", () => {
+    expect(manifest.permissions).toContain("activeTab");
+    expect(manifest.permissions).toContain("scripting");
+  });
+});

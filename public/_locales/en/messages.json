@@ -1,0 +1,11 @@
+{
+  "extensionName": {
+    "message": "PolyU Job Intelligence Assistant"
+  },
+  "extensionDescription": {
+    "message": "Local-first job matching, ranking and AI-assisted search for the PolyU Job Board."
+  },
+  "actionTitle": {
+    "message": "Open PolyU Job Assistant"
+  }
+}

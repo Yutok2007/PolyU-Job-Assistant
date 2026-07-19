@@ -1,0 +1,423 @@
+import { useEffect, useMemo, useState } from "react";
+import { hasCurrentJobDataConsent, setJobDataConsent } from "../aiConsent";
+import { CvFileError, extractTextFromCv } from "../analysis/cvFile";
+import { extractProfileLocally, mergeProfileExtraction } from "../analysis/cvProfile";
+import { JOB_CATEGORY_ORDER } from "../analysis/jobCategories";
+import { createTranslator, jobCategoryLabel } from "../i18n";
+import { normalizeCollectionLimit } from "../preferences";
+import { getPreferences, getStoredState, savePreferences, saveSensitiveState } from "../storage";
+import { createVault, getVaultStatus, lockVault, unlockVault, type VaultStatus } from "../vault";
+import {
+  DEFAULT_PREFERENCES,
+  DEFAULT_PROFILE,
+  DEFAULT_PROVIDER_SETTINGS,
+  type AiProvider,
+  type JobCategory,
+  type Language,
+  type Preferences,
+  type ProviderSettings,
+  type StudentProfile,
+} from "../types";
+
+type Section = "profile" | "matching" | "ai" | "security";
+
+export function sectionFromHash(hash: string): Section {
+  const value = hash.replace(/^#/, "");
+  return value === "matching" || value === "ai" || value === "security" ? value : "profile";
+}
+
+const listToText = (values: string[]): string => values.join(", ");
+const textToList = (value: string): string[] => [...new Set(value.split(/[,;，；、\n]/).map((item) => item.trim()).filter(Boolean))];
+
+interface CvAiResponse {
+  ok: boolean;
+  profile?: Partial<StudentProfile>;
+  error?: string;
+}
+
+export function App(): React.JSX.Element {
+  const [section, setSection] = useState<Section>(() => sectionFromHash(window.location.hash));
+  const [profile, setProfile] = useState<StudentProfile>(DEFAULT_PROFILE);
+  const [preferences, setPreferences] = useState<Preferences>(DEFAULT_PREFERENCES);
+  const [providers, setProviders] = useState<ProviderSettings>(DEFAULT_PROVIDER_SETTINGS);
+  const [showKey, setShowKey] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [status, setStatus] = useState("");
+  const [vaultStatus, setVaultStatus] = useState<VaultStatus | null>(null);
+  const [vaultPassphrase, setVaultPassphrase] = useState("");
+  const [vaultConfirm, setVaultConfirm] = useState("");
+  const [vaultBusy, setVaultBusy] = useState(false);
+  const [vaultError, setVaultError] = useState("");
+  const [cvText, setCvText] = useState("");
+  const [cvFileName, setCvFileName] = useState("");
+  const [cvBusy, setCvBusy] = useState(false);
+  const [cvStatus, setCvStatus] = useState("");
+  const [cvError, setCvError] = useState("");
+
+  useEffect(() => {
+    void (async () => {
+      const [storedPreferences, currentVaultStatus] = await Promise.all([getPreferences(), getVaultStatus()]);
+      setPreferences(storedPreferences);
+      setVaultStatus(currentVaultStatus);
+      if (!currentVaultStatus.exists || currentVaultStatus.unlocked) {
+        try {
+          const state = await getStoredState();
+          setProfile(state.profile);
+          setPreferences(state.preferences);
+          setProviders(state.providers);
+        } catch {
+          setVaultStatus({ exists: true, unlocked: false });
+        }
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
+    const updateSection = () => setSection(sectionFromHash(window.location.hash));
+    window.addEventListener("hashchange", updateSection);
+    return () => window.removeEventListener("hashchange", updateSection);
+  }, []);
+
+  const completeness = useMemo(() => {
+    const checks = [
+      profile.fullName, profile.major || profile.degree, profile.yearOfStudy || profile.graduationYear,
+      profile.skills.length, profile.education.length, profile.experience.length || profile.projects.length,
+      profile.interestedFields.length, profile.internshipPeriod, profile.preferredLocations.length, profile.careerInterests.length,
+    ];
+    return Math.round((checks.filter(Boolean).length / checks.length) * 100);
+  }, [profile]);
+  const t = createTranslator(preferences.language);
+  const jobDataConsent = hasCurrentJobDataConsent(providers);
+
+  useEffect(() => {
+    document.documentElement.lang = preferences.language;
+    document.title = t("extensionName");
+  }, [preferences.language, t]);
+
+  function setProfileList(key: keyof Pick<StudentProfile, "skills" | "education" | "experience" | "projects" | "certifications" | "languages" | "interestedFields" | "preferredLocations" | "careerInterests">, value: string): void {
+    setProfile((current) => ({ ...current, [key]: textToList(value) }));
+  }
+
+  function updateProvider(field: "apiKey" | "model", value: string): void {
+    const selected = providers.selected;
+    setProviders((current) => ({
+      ...current,
+      [selected]: { ...current[selected], [field]: value },
+    }));
+  }
+
+  function toggleTargetJobCategory(category: JobCategory): void {
+    setProfile((current) => ({
+      ...current,
+      targetJobCategories: current.targetJobCategories.includes(category)
+        ? current.targetJobCategories.filter((value) => value !== category)
+        : [...current.targetJobCategories, category],
+    }));
+  }
+
+  async function saveAll(): Promise<void> {
+    setSaving(true);
+    setStatus("");
+    try {
+      await Promise.all([saveSensitiveState(profile, providers), savePreferences(preferences)]);
+      setStatus(t("savedLocally"));
+      window.setTimeout(() => setStatus(""), 2500);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleCreateVault(): Promise<void> {
+    setVaultError("");
+    if (vaultPassphrase.length < 12) {
+      setVaultError(t("passphraseShort"));
+      return;
+    }
+    if (vaultPassphrase !== vaultConfirm) {
+      setVaultError(t("passphrasesMismatch"));
+      return;
+    }
+    setVaultBusy(true);
+    try {
+      await createVault(vaultPassphrase, { profile, providers });
+      setVaultStatus({ exists: true, unlocked: true });
+      setVaultPassphrase("");
+      setVaultConfirm("");
+      setStatus(t("vaultCreated"));
+    } catch (error) {
+      setVaultError(error instanceof Error ? error.message : t("vaultCreateFailed"));
+    } finally {
+      setVaultBusy(false);
+    }
+  }
+
+  async function handleUnlockVault(): Promise<void> {
+    setVaultError("");
+    setVaultBusy(true);
+    try {
+      const payload = await unlockVault(vaultPassphrase);
+      setProfile(payload.profile);
+      setProviders(payload.providers);
+      setVaultStatus({ exists: true, unlocked: true });
+      setVaultPassphrase("");
+    } catch {
+      setVaultError(t("vaultWrongPassphrase"));
+    } finally {
+      setVaultBusy(false);
+    }
+  }
+
+  async function handleLockVault(): Promise<void> {
+    await lockVault();
+    setVaultStatus({ exists: true, unlocked: false });
+    setVaultPassphrase("");
+    setVaultError("");
+  }
+
+  async function handleCvUpload(file: File): Promise<void> {
+    setCvBusy(true);
+    setCvError("");
+    setCvStatus(t("cvReading"));
+    try {
+      const text = await extractTextFromCv(file);
+      const localExtraction = extractProfileLocally(text);
+      setCvText(text);
+      setCvFileName(file.name);
+      setProfile((current) => mergeProfileExtraction(current, localExtraction, false));
+      setCvStatus(t("cvLocalExtracted", { count: text.length }));
+    } catch (error) {
+      const key = error instanceof CvFileError
+        ? error.code === "too-large" ? "cvTooLarge" : error.code === "unsupported" ? "cvUnsupported" : "cvTextTooShort"
+        : "cvParseFailed";
+      setCvError(t(key));
+      setCvStatus("");
+    } finally {
+      setCvBusy(false);
+    }
+  }
+
+  async function handleAiCvExtraction(): Promise<void> {
+    if (!cvText) return;
+    setCvBusy(true);
+    setCvError("");
+    setCvStatus(t("cvExtractingAi"));
+    try {
+      const response = await chrome.runtime.sendMessage({ type: "AI_PARSE_CV", cvText }) as CvAiResponse;
+      if (!response.ok || !response.profile) throw new Error(response.error || t("cvParseFailed"));
+      setProfile((current) => mergeProfileExtraction(current, response.profile || {}, true));
+      setCvStatus(t("cvAiExtracted"));
+    } catch (error) {
+      setCvError(error instanceof Error ? error.message : t("cvParseFailed"));
+      setCvStatus("");
+    } finally {
+      setCvBusy(false);
+    }
+  }
+
+  if (vaultStatus?.exists && !vaultStatus.unlocked) {
+    return (
+      <div className="vault-gate-page">
+        <div className="vault-gate-top">
+          <div className="brand"><span className="brand-mark">P</span><div><p className="brand-name">{t("extensionName")}</p><p className="brand-sub">{t("localFirstIntelligence")}</p></div></div>
+          <label className="gate-language"><span>{t("language")}</span><select value={preferences.language} onChange={(event) => { const language = event.target.value as Language; setPreferences({ ...preferences, language }); void savePreferences({ ...preferences, language }); }}><option value="en">English</option><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option></select></label>
+        </div>
+        <form className="vault-gate-card" onSubmit={(event) => { event.preventDefault(); void handleUnlockVault(); }}>
+          <span className="vault-icon" aria-hidden="true">◆</span>
+          <p className="eyebrow">{t("vaultTitle")}</p>
+          <h1>{t("vaultLockedTitle")}</h1>
+          <p className="vault-copy">{t("vaultLockedBody")}</p>
+          <label className="field"><span className="field-label">{t("vaultPassphrase")}</span><input type="password" value={vaultPassphrase} onChange={(event) => setVaultPassphrase(event.target.value)} autoComplete="current-password" autoFocus /></label>
+          {vaultError && <p className="vault-error" role="alert">{vaultError}</p>}
+          <button className="button vault-primary" type="submit" disabled={vaultBusy || !vaultPassphrase}>{vaultBusy ? t("unlocking") : t("unlockVault")}</button>
+          <p className="vault-protection">{t("vaultProtects")}</p>
+        </form>
+      </div>
+    );
+  }
+
+  return (
+    <div className="app-shell">
+      <header className="hero">
+        <div className="hero-inner">
+          <div className="brand">
+            <span className="brand-mark">P</span>
+            <div><p className="brand-name">{t("extensionName")}</p><p className="brand-sub">{t("localFirstIntelligence")}</p></div>
+          </div>
+          <div className="hero-copy">
+            <p className="eyebrow">{t("profileHeroEyebrow")}</p>
+            <h1>{t("profileHeroTitle")}</h1>
+            <p className="lede">{t("profileHeroLede")}</p>
+          </div>
+        </div>
+      </header>
+      <main className="main">
+        <div className="workspace">
+          <aside className="sidebar">
+            <label className="language-picker"><span>{t("language")}</span><select value={preferences.language} onChange={(event) => setPreferences({ ...preferences, language: event.target.value as Language })}><option value="en">English</option><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option></select></label>
+            <NavButton active={section === "profile"} icon="◎" label={t("navProfile")} onClick={() => setSection("profile")} />
+            <NavButton active={section === "matching"} icon="≋" label={t("navMatching")} onClick={() => setSection("matching")} />
+            <NavButton active={section === "ai"} icon="✦" label={t("navAi")} onClick={() => setSection("ai")} />
+            <NavButton active={section === "security"} icon="◆" label={t("navSecurity")} onClick={() => setSection("security")} />
+            <div className="privacy-card"><strong>{t("privateTitle")}</strong>{t("privateBody")}</div>
+          </aside>
+          <section className="content">
+            {section === "profile" && (
+              <>
+                <div className="section-head">
+                  <div><h2>{t("profileTitle")}</h2><p className="section-description">{t("profileDescription")}</p></div>
+                  <div className="progress-ring" style={{ "--progress": `${completeness}%` } as React.CSSProperties}><span>{completeness}%</span></div>
+                </div>
+                <div className="cv-import-card">
+                  <div className="cv-import-copy"><span className="cv-step">1</span><div><h3>{t("cvImportTitle")}</h3><p>{t("cvImportBody")}</p></div></div>
+                  <div className="cv-actions">
+                    <label className={`button file-button ${cvBusy ? "disabled" : ""}`}><input type="file" accept=".pdf,.docx,.txt,.md,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" disabled={cvBusy} onChange={(event) => { const file = event.target.files?.[0]; event.currentTarget.value = ""; if (file) void handleCvUpload(file); }} />{cvBusy && !cvText ? t("cvReading") : t("chooseCv")}</label>
+                    <button className="button secondary-button" type="button" disabled={cvBusy || !cvText} onClick={() => void handleAiCvExtraction()}>{cvBusy && cvText ? t("cvExtractingAi") : t("cvExtractAi")}</button>
+                  </div>
+                  <p className="cv-supported">{t("cvSupported")}</p>
+                  {cvFileName && <p className="cv-file"><strong>{cvFileName}</strong><span>{cvStatus}</span></p>}
+                  {cvError && <p className="vault-error" role="alert">{cvError}</p>}
+                  <p className="cv-privacy">{t("cvPrivacy")}</p>
+                </div>
+                <div className="form-grid">
+                  <Field label={t("fullName")}><input type="text" value={profile.fullName} onChange={(e) => setProfile({ ...profile, fullName: e.target.value })} /></Field>
+                  <Field label={t("email")}><input type="text" value={profile.email} onChange={(e) => setProfile({ ...profile, email: e.target.value })} /></Field>
+                  <Field label={t("phone")}><input type="text" value={profile.phone} onChange={(e) => setProfile({ ...profile, phone: e.target.value })} /></Field>
+                  <Field label={t("degree")}><input type="text" value={profile.degree} onChange={(e) => setProfile({ ...profile, degree: e.target.value })} /></Field>
+                  <Field label={t("graduationYear")}><input type="text" value={profile.graduationYear} onChange={(e) => setProfile({ ...profile, graduationYear: e.target.value })} /></Field>
+                  <Field label={t("professionalSummary")} full><textarea value={profile.summary} onChange={(e) => setProfile({ ...profile, summary: e.target.value })} /></Field>
+                  <Field label={t("majorProgramme")}><input type="text" value={profile.major} onChange={(e) => setProfile({ ...profile, major: e.target.value })} placeholder={t("majorPlaceholder")} /></Field>
+                  <Field label={t("department")}><input type="text" value={profile.department} onChange={(e) => setProfile({ ...profile, department: e.target.value })} placeholder={t("departmentPlaceholder")} /></Field>
+                  <Field label={t("yearOfStudy")}><select value={profile.yearOfStudy} onChange={(e) => setProfile({ ...profile, yearOfStudy: e.target.value })}><option value="">{t("selectYear")}</option><option value="Year 1">{t("year1")}</option><option value="Year 2">{t("year2")}</option><option value="Year 3">{t("year3")}</option><option value="Year 4">{t("year4")}</option><option value="Year 5+">{t("year5")}</option><option value="Postgraduate">{t("postgraduate")}</option><option value="Fresh graduate">{t("freshGraduate")}</option></select></Field>
+                  <Field label={t("internshipPeriod")}><input type="text" value={profile.internshipPeriod} onChange={(e) => setProfile({ ...profile, internshipPeriod: e.target.value })} placeholder={t("internshipPlaceholder")} /></Field>
+                  <div className="divider" />
+                  <Field label={t("skills")} full help={t("skillsHelp")}><textarea value={listToText(profile.skills)} onChange={(e) => setProfileList("skills", e.target.value)} placeholder={t("skillsPlaceholder")} /></Field>
+                  <Field label={t("education")} full help={t("listHelp")}><textarea value={listToText(profile.education)} onChange={(e) => setProfileList("education", e.target.value)} /></Field>
+                  <Field label={t("experience")} full help={t("listHelp")}><textarea value={listToText(profile.experience)} onChange={(e) => setProfileList("experience", e.target.value)} /></Field>
+                  <Field label={t("projects")} full help={t("listHelp")}><textarea value={listToText(profile.projects)} onChange={(e) => setProfileList("projects", e.target.value)} /></Field>
+                  <Field label={t("certifications")}><input type="text" value={listToText(profile.certifications)} onChange={(e) => setProfileList("certifications", e.target.value)} /></Field>
+                  <Field label={t("languages")}><input type="text" value={listToText(profile.languages)} onChange={(e) => setProfileList("languages", e.target.value)} /></Field>
+                  <Field label={t("interestedFields")} full><textarea value={listToText(profile.interestedFields)} onChange={(e) => setProfileList("interestedFields", e.target.value)} placeholder={t("interestedPlaceholder")} /></Field>
+                  <Field label={t("preferredLocations")}><input type="text" value={listToText(profile.preferredLocations)} onChange={(e) => setProfileList("preferredLocations", e.target.value)} placeholder={t("locationsPlaceholder")} /></Field>
+                  <Field label={t("careerInterests")}><input type="text" value={listToText(profile.careerInterests)} onChange={(e) => setProfileList("careerInterests", e.target.value)} placeholder={t("careerPlaceholder")} /></Field>
+                </div>
+              </>
+            )}
+            {section === "matching" && (
+              <>
+                <div className="section-head"><div><h2>{t("matchingTitle")}</h2><p className="section-description">{t("matchingDescription")}</p></div></div>
+                <div className="settings-stack">
+                  <div className="settings-card switch-row">
+                    <div><h3>{t("hideLowTitle")}</h3><p>{t("hideLowBody")}</p></div>
+                    <label className="switch"><input type="checkbox" checked={preferences.filteringEnabled} onChange={(e) => setPreferences({ ...preferences, filteringEnabled: e.target.checked })} /><span className="slider" /></label>
+                  </div>
+                  <div className="settings-card">
+                    <h3>{t("minimumTitle")}</h3><p>{t("minimumBody")}</p>
+                    <div className="range-row"><input type="range" min="0" max="90" step="5" value={preferences.hideThreshold} onChange={(e) => setPreferences({ ...preferences, hideThreshold: Number(e.target.value) })} /><span className="range-value">{preferences.hideThreshold}%</span></div>
+                  </div>
+                  <div className="settings-card switch-row">
+                    <div><h3>{t("showInfoTitle")}</h3><p>{t("showInfoBody")}</p></div>
+                    <label className="switch"><input type="checkbox" checked={preferences.showMatchBadges} onChange={(e) => setPreferences({ ...preferences, showMatchBadges: e.target.checked })} /><span className="slider" /></label>
+                  </div>
+                  <div className="settings-card">
+                    <h3>{t("collectionLimitTitle")}</h3><p>{t("collectionLimitBody")}</p>
+                    <div className="collection-limit-row">
+                      <select
+                        aria-label={t("collectionLimitTitle")}
+                        value={[20, 50, 100].includes(preferences.collectionLimit) ? String(preferences.collectionLimit) : "custom"}
+                        onChange={(event) => setPreferences({ ...preferences, collectionLimit: event.target.value === "custom" ? 75 : Number(event.target.value) })}
+                      >
+                        <option value="20">Top 20</option>
+                        <option value="50">Top 50</option>
+                        <option value="100">Top 100</option>
+                        <option value="custom">{t("collectionCustom")}</option>
+                      </select>
+                      {![20, 50, 100].includes(preferences.collectionLimit) && (
+                        <input
+                          className="collection-custom-input"
+                          type="number"
+                          min="1"
+                          max="200"
+                          value={preferences.collectionLimit}
+                          aria-label={t("collectionCustom")}
+                          onChange={(event) => setPreferences({ ...preferences, collectionLimit: normalizeCollectionLimit(event.target.value) })}
+                        />
+                      )}
+                    </div>
+                    <span className="settings-help">{t("collectionLimitHelp")}</span>
+                  </div>
+                  <div className="settings-card">
+                    <h3>{t("jobCategoryTarget")}</h3><p>{t("jobCategoryTargetHelp")}</p>
+                    <div className="choice-grid">
+                      {JOB_CATEGORY_ORDER.map((category) => <label className={`choice-chip ${profile.targetJobCategories.includes(category) ? "selected" : ""}`} key={category}><input type="checkbox" checked={profile.targetJobCategories.includes(category)} onChange={() => toggleTargetJobCategory(category)} />{jobCategoryLabel(category, t)}</label>)}
+                    </div>
+                  </div>
+                  <div className="settings-card"><h3>{t("formulaTitle")}</h3><p>{t("formulaBody")}</p></div>
+                </div>
+              </>
+            )}
+            {section === "ai" && (
+              <>
+                <div className="section-head"><div><h2>{t("aiProvidersTitle")}</h2><p className="section-description">{t("aiProvidersDescription")}</p></div></div>
+                <div className="provider-tabs">
+                  {(["deepseek", "openai", "gemini"] as AiProvider[]).map((provider) => <button type="button" key={provider} className={`provider-tab ${providers.selected === provider ? "active" : ""}`} onClick={() => { setProviders({ ...providers, selected: provider }); setShowKey(false); }}>{provider === "openai" ? "OpenAI" : provider[0].toUpperCase() + provider.slice(1)}</button>)}
+                </div>
+                <div className={`api-consent ${jobDataConsent ? "agreed" : "required"}`}>
+                  <div><strong>{t("jobDataConsentTitle")}</strong><p id="job-data-consent-description">{t("jobDataConsentDetail")}</p></div>
+                  <label className="api-consent-check">
+                    <input
+                      type="checkbox"
+                      checked={jobDataConsent}
+                      aria-describedby="job-data-consent-description"
+                      onChange={(event) => setProviders((current) => setJobDataConsent(current, event.target.checked))}
+                    />
+                    <span>{t("jobDataConsentStatement")}</span>
+                  </label>
+                </div>
+                <div className="form-grid">
+                  <Field label={t("apiKey")} full>
+                    <div className="key-row"><input disabled={!jobDataConsent} type={showKey ? "text" : "password"} value={providers[providers.selected].apiKey} onChange={(e) => updateProvider("apiKey", e.target.value)} placeholder={jobDataConsent ? t("apiKeyPlaceholder") : t("jobDataConsentBeforeApi")} autoComplete="off" /><button className="reveal" type="button" disabled={!jobDataConsent} onClick={() => setShowKey(!showKey)}>{showKey ? t("hide") : t("show")}</button></div>
+                  </Field>
+                  <Field label={t("model")} full help={t("modelHelp")}><input disabled={!jobDataConsent} type="text" value={providers[providers.selected].model} onChange={(e) => updateProvider("model", e.target.value)} /></Field>
+                </div>
+                <div className="provider-note">{t("providerPrivacy")}</div>
+              </>
+            )}
+            {section === "security" && (
+              <>
+                <div className="section-head"><div><h2>{t("vaultTitle")}</h2><p className="section-description">{t("vaultDescription")}</p></div></div>
+                {!vaultStatus?.exists ? (
+                  <div className="settings-card vault-card">
+                    <div className="security-status pending"><span className="security-dot" /><div><h3>{t("vaultNotEnabledTitle")}</h3><p>{t("vaultNotEnabledBody")}</p></div></div>
+                    <div className="form-grid">
+                      <Field label={t("vaultPassphrase")} help={t("passphraseHelp")}><input type="password" value={vaultPassphrase} onChange={(event) => setVaultPassphrase(event.target.value)} autoComplete="new-password" /></Field>
+                      <Field label={t("confirmPassphrase")}><input type="password" value={vaultConfirm} onChange={(event) => setVaultConfirm(event.target.value)} autoComplete="new-password" /></Field>
+                    </div>
+                    {vaultError && <p className="vault-error" role="alert">{vaultError}</p>}
+                    <p className="vault-protection">{t("vaultProtects")}</p>
+                    <p className="vault-protection">{t("vaultMigration")}</p>
+                    <div className="vault-actions"><button className="button" type="button" disabled={vaultBusy} onClick={() => void handleCreateVault()}>{vaultBusy ? t("encrypting") : t("createVault")}</button></div>
+                  </div>
+                ) : (
+                  <div className="settings-card vault-card">
+                    <div className="security-status protected"><span className="security-dot" /><div><h3>{t("vaultUnlockedTitle")}</h3><p>{t("vaultUnlockedBody")}</p></div></div>
+                    <p className="vault-protection">{t("vaultProtects")}</p>
+                    <div className="vault-actions"><button className="button secondary-button" type="button" onClick={() => void handleLockVault()}>{t("lockVault")}</button></div>
+                  </div>
+                )}
+              </>
+            )}
+            <div className="save-bar"><span className="status">{status}</span><button className="button" type="button" disabled={saving} onClick={() => void saveAll()}>{saving ? t("saving") : t("saveSettings")}</button></div>
+          </section>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function NavButton({ active, icon, label, onClick }: { active: boolean; icon: string; label: string; onClick: () => void }): React.JSX.Element {
+  return <button className={`nav-button ${active ? "active" : ""}`} type="button" onClick={onClick}><span className="nav-icon">{icon}</span>{label}</button>;
+}
+
+function Field({ label, help, full, children }: { label: string; help?: string; full?: boolean; children: React.ReactNode }): React.JSX.Element {
+  return <div className={`field ${full ? "full" : ""}`}><span className="field-label">{label}</span>{children}{help && <span className="help">{help}</span>}</div>;
+}

@@ -1,0 +1,11 @@
+{
+  "extensionName": {
+    "message": "理大職位智能助手"
+  },
+  "extensionDescription": {
+    "message": "為理大職位平台提供本機優先的職位配對、排名和 AI 輔助搜尋。"
+  },
+  "actionTitle": {
+    "message": "開啟理大職位助手"
+  }
+}
