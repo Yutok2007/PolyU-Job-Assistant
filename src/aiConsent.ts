@@ -1,6 +1,6 @@
 import type { ProviderSettings } from "./types";
 
-export const JOB_DATA_CONSENT_VERSION = "2026-07-20-v1";
+export const JOB_DATA_CONSENT_VERSION = "2026-07-29-v3";
 
 export function hasCurrentJobDataConsent(settings: Pick<ProviderSettings, "jobDataConsent" | "jobDataConsentVersion">): boolean {
   return settings.jobDataConsent === true && settings.jobDataConsentVersion === JOB_DATA_CONSENT_VERSION;

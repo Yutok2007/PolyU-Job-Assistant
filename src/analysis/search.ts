@@ -1,4 +1,4 @@
-import { normalize } from "./scoring";
+import { calculateRankingScore, normalize } from "./scoring";
 import type { RankedJob, StructuredSearchFilters } from "../types";
 import { detectJobCategories } from "./jobCategories";
 
@@ -76,15 +76,20 @@ export function filterJobsForQuery(
       const keywordMatches = terms.filter((term) => haystack.includes(term)).length;
       const queryBoost = terms.length ? Math.round((keywordMatches / terms.length) * 20) : 0;
       const reputationBoost = filters.reputableCompaniesPreferred && job.companyReputationScore !== undefined
-        ? Math.round(Math.max(0, job.companyReputationScore - 50) / 10)
+        ? Math.round((Math.max(0, job.companyReputationScore - 50) / 10) * ((job.companyCredibilityConfidence || 0) / 100))
         : 0;
-      return { ...job, matchScore: Math.min(100, job.matchScore + queryBoost + reputationBoost) };
+      const matchScore = Math.min(100, job.matchScore + queryBoost + reputationBoost);
+      return {
+        ...job,
+        matchScore,
+        rankingScore: calculateRankingScore(matchScore, job.companyReputationScore, job.companyCredibilityConfidence),
+      };
     })
     .filter((job) => {
       if (!terms.length) return true;
       const haystack = normalize(`${job.title} ${job.company} ${job.description} ${job.location}`);
       return terms.some((term) => haystack.includes(term));
     })
-    .sort((a, b) => b.matchScore - a.matchScore)
+    .sort((a, b) => b.rankingScore - a.rankingScore || b.matchScore - a.matchScore)
     .map((job, index) => ({ ...job, rank: index + 1 }));
 }

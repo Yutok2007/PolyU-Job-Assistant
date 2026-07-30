@@ -1,20 +1,25 @@
 export type AiProvider = "deepseek" | "openai" | "gemini";
 export type Language = "en" | "zh-CN" | "zh-TW";
+export type Appearance = "light" | "dark" | "system" | "solar";
 export type JobCategory = "graduate" | "part-time" | "temporary" | "internship" | "work-on-campus";
+export type CompanyProfileTier =
+  | "established-enterprise"
+  | "established-technology"
+  | "growth-stage"
+  | "small-or-local"
+  | "limited-public-evidence"
+  | "unknown";
+export type CompanyResearchStatus = "researched" | "limited" | "unsupported" | "failed";
+export type OfficialWebsiteStatus = "verified" | "possible" | "not-found" | "ambiguous" | "search-failed";
 
 export interface StudentProfile {
-  fullName: string;
-  email: string;
-  phone: string;
   degree: string;
-  graduationYear: string;
-  summary: string;
   major: string;
   department: string;
   yearOfStudy: string;
   skills: string[];
   education: string[];
-  experience: string[];
+  internshipExperiences: string[];
   projects: string[];
   certifications: string[];
   languages: string[];
@@ -30,7 +35,11 @@ export interface Preferences {
   hideThreshold: number;
   showMatchBadges: boolean;
   language: Language;
+  appearance: Appearance;
+  solarLatitude: string;
+  solarLongitude: string;
   collectionLimit: number;
+  detailAnalysisLimit: number;
 }
 
 export interface WidgetPosition {
@@ -41,12 +50,14 @@ export interface WidgetPosition {
 export interface ProviderConfig {
   apiKey: string;
   model: string;
+  webSearchModel: string;
 }
 
 export interface ProviderSettings {
   selected: AiProvider;
   jobDataConsent: boolean;
   jobDataConsentVersion: string;
+  companyResearchEnabled: boolean;
   deepseek: ProviderConfig;
   openai: ProviderConfig;
   gemini: ProviderConfig;
@@ -91,12 +102,23 @@ export interface ScoreBreakdown {
 export interface RankedJob extends JobPosting {
   rank: number;
   matchScore: number;
+  rankingScore: number;
   technicalMatchScore: number;
   recommendation: RecommendationLevel;
   reasons: string[];
   breakdown: ScoreBreakdown;
   companyReputationScore?: number;
   companyReputationExplanation?: string;
+  companyCredibilityConfidence?: number;
+  companyProfileTier?: CompanyProfileTier;
+  companyResearchSources?: CompanyResearchSource[];
+  companyResearchStatus?: CompanyResearchStatus;
+  companyResearchProvider?: AiProvider;
+  companyResearchAt?: string;
+  companyOfficialWebsite?: string;
+  companyOfficialWebsiteConfidence?: number;
+  companyOfficialWebsiteReason?: string;
+  companyOfficialWebsiteStatus?: OfficialWebsiteStatus;
   missingSkills?: string[];
   aiExplanation?: string;
 }
@@ -127,24 +149,56 @@ export interface AiJobResult {
   >>;
   matchingReasons?: string[];
   missingSkills?: string[];
-  companyReputationScore?: number;
-  companyReputationExplanation?: string;
   explanation: string;
 }
 
+export interface CompanyResearchSource {
+  title: string;
+  url: string;
+}
+
+export interface OfficialWebsiteDiscovery {
+  company: string;
+  normalizedCompany: string;
+  location: string;
+  officialWebsite?: string;
+  confidence: number;
+  status: OfficialWebsiteStatus;
+  reason: string;
+  verificationSignals: string[];
+  sources: CompanyResearchSource[];
+  provider: AiProvider;
+  discoveredAt: string;
+  cached?: boolean;
+}
+
+export interface CompanyCredibilityResearch {
+  company: string;
+  normalizedCompany: string;
+  location?: string;
+  credibilityScore?: number;
+  confidence: number;
+  tier: CompanyProfileTier;
+  summary: string;
+  sources: CompanyResearchSource[];
+  status: CompanyResearchStatus;
+  provider: AiProvider;
+  researchedAt: string;
+  officialWebsite?: string;
+  officialWebsiteConfidence?: number;
+  officialWebsiteReason?: string;
+  officialWebsiteStatus?: OfficialWebsiteStatus;
+  cached?: boolean;
+}
+
 export const DEFAULT_PROFILE: StudentProfile = {
-  fullName: "",
-  email: "",
-  phone: "",
   degree: "",
-  graduationYear: "",
-  summary: "",
   major: "",
   department: "",
   yearOfStudy: "",
   skills: [],
   education: [],
-  experience: [],
+  internshipExperiences: [],
   projects: [],
   certifications: [],
   languages: [],
@@ -160,14 +214,19 @@ export const DEFAULT_PREFERENCES: Preferences = {
   hideThreshold: 40,
   showMatchBadges: true,
   language: "en",
-  collectionLimit: 50,
+  appearance: "light",
+  solarLatitude: "",
+  solarLongitude: "",
+  collectionLimit: 100,
+  detailAnalysisLimit: 40,
 };
 
 export const DEFAULT_PROVIDER_SETTINGS: ProviderSettings = {
   selected: "deepseek",
   jobDataConsent: false,
   jobDataConsentVersion: "",
-  deepseek: { apiKey: "", model: "deepseek-chat" },
-  openai: { apiKey: "", model: "gpt-4o-mini" },
-  gemini: { apiKey: "", model: "gemini-2.0-flash" },
+  companyResearchEnabled: true,
+  deepseek: { apiKey: "", model: "deepseek-chat", webSearchModel: "" },
+  openai: { apiKey: "", model: "gpt-4o-mini", webSearchModel: "gpt-4.1-mini" },
+  gemini: { apiKey: "", model: "gemini-2.0-flash", webSearchModel: "gemini-2.0-flash" },
 };

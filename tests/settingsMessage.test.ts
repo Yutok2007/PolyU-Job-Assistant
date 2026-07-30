@@ -5,7 +5,7 @@ type RuntimeListener = (message: unknown, sender: unknown, sendResponse: (respon
 describe("settings navigation message", () => {
   beforeEach(() => vi.resetModules());
 
-  it("opens the profile hash from the trusted background context", async () => {
+  it("opens profile and advanced hashes from the trusted background context", async () => {
     let listener: RuntimeListener | undefined;
     const createTab = vi.fn(async () => ({}));
     vi.stubGlobal("chrome", {
@@ -30,6 +30,11 @@ describe("settings navigation message", () => {
     let response: unknown;
     expect(listener?.({ type: "OPEN_SETTINGS", section: "profile" }, {}, (value) => { response = value; })).toBe(true);
     await vi.waitFor(() => expect(createTab).toHaveBeenCalledWith({ url: "chrome-extension://test/options.html#profile" }));
+    expect(response).toEqual({ ok: true });
+
+    response = undefined;
+    expect(listener?.({ type: "OPEN_SETTINGS", section: "advanced" }, {}, (value) => { response = value; })).toBe(true);
+    await vi.waitFor(() => expect(createTab).toHaveBeenCalledWith({ url: "chrome-extension://test/options.html#advanced" }));
     expect(response).toEqual({ ok: true });
   });
 });

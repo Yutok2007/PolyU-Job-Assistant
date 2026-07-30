@@ -2,15 +2,25 @@ import { useEffect, useMemo, useState } from "react";
 import { hasCurrentJobDataConsent, setJobDataConsent } from "../aiConsent";
 import { CvFileError, extractTextFromCv } from "../analysis/cvFile";
 import { extractProfileLocally, mergeProfileExtraction } from "../analysis/cvProfile";
+import { estimateGraduationYear } from "../analysis/graduationYear";
 import { JOB_CATEGORY_ORDER } from "../analysis/jobCategories";
+import { BrandIcon } from "../components/BrandIcon";
+import { nextSolarTransition, parseSolarCoordinates, type ResolvedAppearance } from "../appearance";
 import { createTranslator, jobCategoryLabel } from "../i18n";
-import { normalizeCollectionLimit } from "../preferences";
+import { createJobWatchTranslator } from "../jobWatch/i18n";
+import { normalizeCollectionLimit, normalizeDetailAnalysisLimit } from "../preferences";
+import { sanitizeCvTextForMatching } from "../profilePrivacy";
 import { getPreferences, getStoredState, savePreferences, saveSensitiveState } from "../storage";
 import { createVault, getVaultStatus, lockVault, unlockVault, type VaultStatus } from "../vault";
+import { useResolvedAppearance } from "../useResolvedAppearance";
+import { AboutPanel } from "./AboutPanel";
+import { createAboutTranslator } from "./aboutI18n";
+import { JobWatchPanel } from "./JobWatchPanel";
 import {
   DEFAULT_PREFERENCES,
   DEFAULT_PROFILE,
   DEFAULT_PROVIDER_SETTINGS,
+  type Appearance,
   type AiProvider,
   type JobCategory,
   type Language,
@@ -19,11 +29,17 @@ import {
   type StudentProfile,
 } from "../types";
 
-type Section = "profile" | "matching" | "ai" | "security";
+type Section = "profile" | "matching" | "ai" | "security" | "advanced" | "about";
 
 export function sectionFromHash(hash: string): Section {
   const value = hash.replace(/^#/, "");
-  return value === "matching" || value === "ai" || value === "security" ? value : "profile";
+  return value === "matching"
+    || value === "ai"
+    || value === "security"
+    || value === "advanced"
+    || value === "about"
+    ? value
+    : "profile";
 }
 
 const listToText = (values: string[]): string => values.join(", ");
@@ -80,25 +96,61 @@ export function App(): React.JSX.Element {
 
   const completeness = useMemo(() => {
     const checks = [
-      profile.fullName, profile.major || profile.degree, profile.yearOfStudy || profile.graduationYear,
-      profile.skills.length, profile.education.length, profile.experience.length || profile.projects.length,
+      profile.major || profile.degree, profile.yearOfStudy,
+      profile.skills.length, profile.education.length, profile.internshipExperiences.length || profile.projects.length,
       profile.interestedFields.length, profile.internshipPeriod, profile.preferredLocations.length, profile.careerInterests.length,
     ];
     return Math.round((checks.filter(Boolean).length / checks.length) * 100);
   }, [profile]);
   const t = createTranslator(preferences.language);
+  const resolvedAppearance = useResolvedAppearance(preferences);
+  const solarCoordinates = parseSolarCoordinates(preferences.solarLatitude, preferences.solarLongitude);
+  const solarTransition = solarCoordinates
+    ? nextSolarTransition(solarCoordinates.latitude, solarCoordinates.longitude)
+    : null;
+  const solarStatus = solarCoordinates
+    ? [
+        t("solarCurrent", { theme: resolvedAppearance === "dark" ? t("themeDark") : t("themeLight") }),
+        solarTransition
+          ? t("solarNext", {
+              event: solarTransition.kind === "sunrise" ? t("solarSunrise") : t("solarSunset"),
+              time: new Intl.DateTimeFormat(preferences.language, {
+                dateStyle: "short",
+                timeStyle: "short",
+              }).format(solarTransition.at),
+            })
+          : "",
+      ].filter(Boolean).join(" · ")
+    : t("solarInvalid");
+  const currentYear = new Date().getFullYear();
+  const estimatedGraduationYear = estimateGraduationYear(profile.yearOfStudy, currentYear);
   const jobDataConsent = hasCurrentJobDataConsent(providers);
+  const extensionVersion = chrome.runtime.getManifest().version;
 
   useEffect(() => {
     document.documentElement.lang = preferences.language;
+    document.documentElement.dataset.theme = resolvedAppearance;
+    document.documentElement.style.colorScheme = resolvedAppearance;
     document.title = t("extensionName");
-  }, [preferences.language, t]);
+  }, [preferences.language, resolvedAppearance, t]);
 
-  function setProfileList(key: keyof Pick<StudentProfile, "skills" | "education" | "experience" | "projects" | "certifications" | "languages" | "interestedFields" | "preferredLocations" | "careerInterests">, value: string): void {
+  function updateAppearance(appearance: Appearance): void {
+    const nextPreferences = { ...preferences, appearance };
+    setPreferences(nextPreferences);
+    void savePreferences(nextPreferences);
+  }
+
+  function updateSolarCoordinate(field: "solarLatitude" | "solarLongitude", value: string): void {
+    const nextPreferences = { ...preferences, [field]: value };
+    setPreferences(nextPreferences);
+    void savePreferences(nextPreferences);
+  }
+
+  function setProfileList(key: keyof Pick<StudentProfile, "skills" | "education" | "internshipExperiences" | "projects" | "certifications" | "languages" | "interestedFields" | "preferredLocations" | "careerInterests">, value: string): void {
     setProfile((current) => ({ ...current, [key]: textToList(value) }));
   }
 
-  function updateProvider(field: "apiKey" | "model", value: string): void {
+  function updateProvider(field: "apiKey" | "model" | "webSearchModel", value: string): void {
     const selected = providers.selected;
     setProviders((current) => ({
       ...current,
@@ -202,7 +254,10 @@ export function App(): React.JSX.Element {
     setCvError("");
     setCvStatus(t("cvExtractingAi"));
     try {
-      const response = await chrome.runtime.sendMessage({ type: "AI_PARSE_CV", cvText }) as CvAiResponse;
+      const response = await chrome.runtime.sendMessage({
+        type: "AI_PARSE_CV",
+        cvText: sanitizeCvTextForMatching(cvText),
+      }) as CvAiResponse;
       if (!response.ok || !response.profile) throw new Error(response.error || t("cvParseFailed"));
       setProfile((current) => mergeProfileExtraction(current, response.profile || {}, true));
       setCvStatus(t("cvAiExtracted"));
@@ -216,10 +271,24 @@ export function App(): React.JSX.Element {
 
   if (vaultStatus?.exists && !vaultStatus.unlocked) {
     return (
-      <div className="vault-gate-page">
+      <div className="vault-gate-page" data-theme={resolvedAppearance}>
+        <PolyUGeometry compact />
         <div className="vault-gate-top">
-          <div className="brand"><span className="brand-mark">P</span><div><p className="brand-name">{t("extensionName")}</p><p className="brand-sub">{t("localFirstIntelligence")}</p></div></div>
-          <label className="gate-language"><span>{t("language")}</span><select value={preferences.language} onChange={(event) => { const language = event.target.value as Language; setPreferences({ ...preferences, language }); void savePreferences({ ...preferences, language }); }}><option value="en">English</option><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option></select></label>
+          <div className="brand"><BrandIcon className="brand-mark" /><div><p className="brand-name">{t("extensionName")}</p><p className="brand-sub">{t("localFirstIntelligence")}</p></div></div>
+          <div className="gate-controls">
+            <ThemeSwitch
+              appearance={preferences.appearance}
+              resolvedAppearance={resolvedAppearance}
+              label={t("appearance")}
+              lightLabel={t("themeLight")}
+              darkLabel={t("themeDark")}
+              systemLabel={t("themeSystem")}
+              solarLabel={t("themeSolar")}
+              onChange={updateAppearance}
+              compact
+            />
+            <label className="gate-language"><span>{t("language")}</span><select value={preferences.language} onChange={(event) => { const language = event.target.value as Language; setPreferences({ ...preferences, language }); void savePreferences({ ...preferences, language }); }}><option value="en">English</option><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option></select></label>
+          </div>
         </div>
         <form className="vault-gate-card" onSubmit={(event) => { event.preventDefault(); void handleUnlockVault(); }}>
           <span className="vault-icon" aria-hidden="true">◆</span>
@@ -236,11 +305,11 @@ export function App(): React.JSX.Element {
   }
 
   return (
-    <div className="app-shell">
+    <div className="app-shell" data-theme={resolvedAppearance}>
       <header className="hero">
         <div className="hero-inner">
           <div className="brand">
-            <span className="brand-mark">P</span>
+            <BrandIcon className="brand-mark" />
             <div><p className="brand-name">{t("extensionName")}</p><p className="brand-sub">{t("localFirstIntelligence")}</p></div>
           </div>
           <div className="hero-copy">
@@ -249,16 +318,43 @@ export function App(): React.JSX.Element {
             <p className="lede">{t("profileHeroLede")}</p>
           </div>
         </div>
+        <PolyUGeometry />
       </header>
       <main className="main">
         <div className="workspace">
           <aside className="sidebar">
             <label className="language-picker"><span>{t("language")}</span><select value={preferences.language} onChange={(event) => setPreferences({ ...preferences, language: event.target.value as Language })}><option value="en">English</option><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option></select></label>
+            <ThemeSwitch
+              appearance={preferences.appearance}
+              resolvedAppearance={resolvedAppearance}
+              label={t("appearance")}
+              lightLabel={t("themeLight")}
+              darkLabel={t("themeDark")}
+              systemLabel={t("themeSystem")}
+              solarLabel={t("themeSolar")}
+              solarCoordinatesLabel={t("solarCoordinates")}
+              latitudeLabel={t("solarLatitude")}
+              longitudeLabel={t("solarLongitude")}
+              solarHelp={t("solarHelp")}
+              solarStatus={solarStatus}
+              latitude={preferences.solarLatitude}
+              longitude={preferences.solarLongitude}
+              onCoordinateChange={updateSolarCoordinate}
+              onChange={updateAppearance}
+            />
             <NavButton active={section === "profile"} icon="◎" label={t("navProfile")} onClick={() => setSection("profile")} />
             <NavButton active={section === "matching"} icon="≋" label={t("navMatching")} onClick={() => setSection("matching")} />
-            <NavButton active={section === "ai"} icon="✦" label={t("navAi")} onClick={() => setSection("ai")} />
+            <NavButton
+              active={section === "ai"}
+              icon="✦"
+              label={t("navAi")}
+              attention={!jobDataConsent}
+              attentionLabel={t("jobDataConsentTitle")}
+              onClick={() => setSection("ai")}
+            />
             <NavButton active={section === "security"} icon="◆" label={t("navSecurity")} onClick={() => setSection("security")} />
-            <div className="privacy-card"><strong>{t("privateTitle")}</strong>{t("privateBody")}</div>
+            <NavButton active={section === "advanced"} icon="⌁" label={createJobWatchTranslator(preferences.language)("nav")} onClick={() => setSection("advanced")} />
+            <NavButton active={section === "about"} icon="i" label={createAboutTranslator(preferences.language)("nav")} onClick={() => setSection("about")} />
           </aside>
           <section className="content">
             {section === "profile" && (
@@ -279,20 +375,16 @@ export function App(): React.JSX.Element {
                   <p className="cv-privacy">{t("cvPrivacy")}</p>
                 </div>
                 <div className="form-grid">
-                  <Field label={t("fullName")}><input type="text" value={profile.fullName} onChange={(e) => setProfile({ ...profile, fullName: e.target.value })} /></Field>
-                  <Field label={t("email")}><input type="text" value={profile.email} onChange={(e) => setProfile({ ...profile, email: e.target.value })} /></Field>
-                  <Field label={t("phone")}><input type="text" value={profile.phone} onChange={(e) => setProfile({ ...profile, phone: e.target.value })} /></Field>
                   <Field label={t("degree")}><input type="text" value={profile.degree} onChange={(e) => setProfile({ ...profile, degree: e.target.value })} /></Field>
-                  <Field label={t("graduationYear")}><input type="text" value={profile.graduationYear} onChange={(e) => setProfile({ ...profile, graduationYear: e.target.value })} /></Field>
-                  <Field label={t("professionalSummary")} full><textarea value={profile.summary} onChange={(e) => setProfile({ ...profile, summary: e.target.value })} /></Field>
                   <Field label={t("majorProgramme")}><input type="text" value={profile.major} onChange={(e) => setProfile({ ...profile, major: e.target.value })} placeholder={t("majorPlaceholder")} /></Field>
                   <Field label={t("department")}><input type="text" value={profile.department} onChange={(e) => setProfile({ ...profile, department: e.target.value })} placeholder={t("departmentPlaceholder")} /></Field>
                   <Field label={t("yearOfStudy")}><select value={profile.yearOfStudy} onChange={(e) => setProfile({ ...profile, yearOfStudy: e.target.value })}><option value="">{t("selectYear")}</option><option value="Year 1">{t("year1")}</option><option value="Year 2">{t("year2")}</option><option value="Year 3">{t("year3")}</option><option value="Year 4">{t("year4")}</option><option value="Year 5+">{t("year5")}</option><option value="Postgraduate">{t("postgraduate")}</option><option value="Fresh graduate">{t("freshGraduate")}</option></select></Field>
+                  <Field label={t("graduationYear")} help={t("graduationYearHelp", { year: currentYear })}><input type="text" value={estimatedGraduationYear} readOnly placeholder={t("graduationYearPending")} /></Field>
                   <Field label={t("internshipPeriod")}><input type="text" value={profile.internshipPeriod} onChange={(e) => setProfile({ ...profile, internshipPeriod: e.target.value })} placeholder={t("internshipPlaceholder")} /></Field>
                   <div className="divider" />
-                  <Field label={t("skills")} full help={t("skillsHelp")}><textarea value={listToText(profile.skills)} onChange={(e) => setProfileList("skills", e.target.value)} placeholder={t("skillsPlaceholder")} /></Field>
+                  <Field label={t("skills")} full emphasis help={t("skillsHelp")}><textarea value={listToText(profile.skills)} onChange={(e) => setProfileList("skills", e.target.value)} placeholder={t("skillsPlaceholder")} /></Field>
                   <Field label={t("education")} full help={t("listHelp")}><textarea value={listToText(profile.education)} onChange={(e) => setProfileList("education", e.target.value)} /></Field>
-                  <Field label={t("experience")} full help={t("listHelp")}><textarea value={listToText(profile.experience)} onChange={(e) => setProfileList("experience", e.target.value)} /></Field>
+                  <Field label={t("experience")} full emphasis help={t("listHelp")}><textarea value={listToText(profile.internshipExperiences)} onChange={(e) => setProfileList("internshipExperiences", e.target.value)} /></Field>
                   <Field label={t("projects")} full help={t("listHelp")}><textarea value={listToText(profile.projects)} onChange={(e) => setProfileList("projects", e.target.value)} /></Field>
                   <Field label={t("certifications")}><input type="text" value={listToText(profile.certifications)} onChange={(e) => setProfileList("certifications", e.target.value)} /></Field>
                   <Field label={t("languages")}><input type="text" value={listToText(profile.languages)} onChange={(e) => setProfileList("languages", e.target.value)} /></Field>
@@ -324,7 +416,14 @@ export function App(): React.JSX.Element {
                       <select
                         aria-label={t("collectionLimitTitle")}
                         value={[20, 50, 100].includes(preferences.collectionLimit) ? String(preferences.collectionLimit) : "custom"}
-                        onChange={(event) => setPreferences({ ...preferences, collectionLimit: event.target.value === "custom" ? 75 : Number(event.target.value) })}
+                        onChange={(event) => {
+                          const collectionLimit = event.target.value === "custom" ? 75 : Number(event.target.value);
+                          setPreferences({
+                            ...preferences,
+                            collectionLimit,
+                            detailAnalysisLimit: normalizeDetailAnalysisLimit(preferences.detailAnalysisLimit, collectionLimit),
+                          });
+                        }}
                       >
                         <option value="20">Top 20</option>
                         <option value="50">Top 50</option>
@@ -339,11 +438,35 @@ export function App(): React.JSX.Element {
                           max="200"
                           value={preferences.collectionLimit}
                           aria-label={t("collectionCustom")}
-                          onChange={(event) => setPreferences({ ...preferences, collectionLimit: normalizeCollectionLimit(event.target.value) })}
+                          onChange={(event) => {
+                            const collectionLimit = normalizeCollectionLimit(event.target.value);
+                            setPreferences({
+                              ...preferences,
+                              collectionLimit,
+                              detailAnalysisLimit: normalizeDetailAnalysisLimit(preferences.detailAnalysisLimit, collectionLimit),
+                            });
+                          }}
                         />
                       )}
                     </div>
                     <span className="settings-help">{t("collectionLimitHelp")}</span>
+                    <div className="prefilter-limit-row">
+                      <label htmlFor="detail-analysis-limit"><strong>{t("detailAnalysisLimitTitle")}</strong><span>{t("detailAnalysisLimitBody")}</span></label>
+                      <input
+                        id="detail-analysis-limit"
+                        className="collection-custom-input"
+                        type="number"
+                        min="1"
+                        max={preferences.collectionLimit}
+                        value={preferences.detailAnalysisLimit}
+                        aria-label={t("detailAnalysisLimitTitle")}
+                        onChange={(event) => setPreferences({
+                          ...preferences,
+                          detailAnalysisLimit: normalizeDetailAnalysisLimit(event.target.value, preferences.collectionLimit),
+                        })}
+                      />
+                    </div>
+                    <span className="settings-help">{t("titlePrefilterFormula")}</span>
                   </div>
                   <div className="settings-card">
                     <h3>{t("jobCategoryTarget")}</h3><p>{t("jobCategoryTargetHelp")}</p>
@@ -351,7 +474,6 @@ export function App(): React.JSX.Element {
                       {JOB_CATEGORY_ORDER.map((category) => <label className={`choice-chip ${profile.targetJobCategories.includes(category) ? "selected" : ""}`} key={category}><input type="checkbox" checked={profile.targetJobCategories.includes(category)} onChange={() => toggleTargetJobCategory(category)} />{jobCategoryLabel(category, t)}</label>)}
                     </div>
                   </div>
-                  <div className="settings-card"><h3>{t("formulaTitle")}</h3><p>{t("formulaBody")}</p></div>
                 </div>
               </>
             )}
@@ -360,6 +482,10 @@ export function App(): React.JSX.Element {
                 <div className="section-head"><div><h2>{t("aiProvidersTitle")}</h2><p className="section-description">{t("aiProvidersDescription")}</p></div></div>
                 <div className="provider-tabs">
                   {(["deepseek", "openai", "gemini"] as AiProvider[]).map((provider) => <button type="button" key={provider} className={`provider-tab ${providers.selected === provider ? "active" : ""}`} onClick={() => { setProviders({ ...providers, selected: provider }); setShowKey(false); }}>{provider === "openai" ? "OpenAI" : provider[0].toUpperCase() + provider.slice(1)}</button>)}
+                </div>
+                <div className="settings-card switch-row company-research-setting">
+                  <div><h3>{t("companyResearchSettingTitle")}</h3><p>{t("companyResearchSettingBody")}</p></div>
+                  <label className="switch"><input type="checkbox" checked={providers.companyResearchEnabled} onChange={(event) => setProviders({ ...providers, companyResearchEnabled: event.target.checked })} /><span className="slider" /></label>
                 </div>
                 <div className={`api-consent ${jobDataConsent ? "agreed" : "required"}`}>
                   <div><strong>{t("jobDataConsentTitle")}</strong><p id="job-data-consent-description">{t("jobDataConsentDetail")}</p></div>
@@ -378,7 +504,11 @@ export function App(): React.JSX.Element {
                     <div className="key-row"><input disabled={!jobDataConsent} type={showKey ? "text" : "password"} value={providers[providers.selected].apiKey} onChange={(e) => updateProvider("apiKey", e.target.value)} placeholder={jobDataConsent ? t("apiKeyPlaceholder") : t("jobDataConsentBeforeApi")} autoComplete="off" /><button className="reveal" type="button" disabled={!jobDataConsent} onClick={() => setShowKey(!showKey)}>{showKey ? t("hide") : t("show")}</button></div>
                   </Field>
                   <Field label={t("model")} full help={t("modelHelp")}><input disabled={!jobDataConsent} type="text" value={providers[providers.selected].model} onChange={(e) => updateProvider("model", e.target.value)} /></Field>
+                  {providers.selected !== "deepseek" && (
+                    <Field label={t("companyResearchModel")} full help={t("companyResearchModelHelp")}><input disabled={!jobDataConsent || !providers.companyResearchEnabled} type="text" value={providers[providers.selected].webSearchModel} onChange={(e) => updateProvider("webSearchModel", e.target.value)} /></Field>
+                  )}
                 </div>
+                {providers.selected === "deepseek" && <div className="provider-warning">{t("companyResearchDeepSeekUnsupported")}</div>}
                 <div className="provider-note">{t("providerPrivacy")}</div>
               </>
             )}
@@ -406,7 +536,13 @@ export function App(): React.JSX.Element {
                 )}
               </>
             )}
-            <div className="save-bar"><span className="status">{status}</span><button className="button" type="button" disabled={saving} onClick={() => void saveAll()}>{saving ? t("saving") : t("saveSettings")}</button></div>
+            {section === "advanced" && (
+              <JobWatchPanel language={preferences.language} targetJobCategories={profile.targetJobCategories} />
+            )}
+            {section === "about" && (
+              <AboutPanel language={preferences.language} version={extensionVersion} />
+            )}
+            {section !== "advanced" && section !== "about" && <div className="save-bar"><span className="status">{status}</span><button className="button" type="button" disabled={saving} onClick={() => void saveAll()}>{saving ? t("saving") : t("saveSettings")}</button></div>}
           </section>
         </div>
       </main>
@@ -414,10 +550,158 @@ export function App(): React.JSX.Element {
   );
 }
 
-function NavButton({ active, icon, label, onClick }: { active: boolean; icon: string; label: string; onClick: () => void }): React.JSX.Element {
-  return <button className={`nav-button ${active ? "active" : ""}`} type="button" onClick={onClick}><span className="nav-icon">{icon}</span>{label}</button>;
+export function NavButton({
+  active,
+  icon,
+  label,
+  attention = false,
+  attentionLabel,
+  onClick,
+}: {
+  active: boolean;
+  icon: string;
+  label: string;
+  attention?: boolean;
+  attentionLabel?: string;
+  onClick: () => void;
+}): React.JSX.Element {
+  return (
+    <button
+      className={`nav-button ${active ? "active" : ""}`}
+      type="button"
+      aria-label={attention && attentionLabel ? `${label} · ${attentionLabel}` : label}
+      title={attention ? attentionLabel : undefined}
+      onClick={onClick}
+    >
+      <span className="nav-icon" aria-hidden="true">{icon}</span>
+      <span className="nav-label">
+        {label}
+        {attention && <span className="nav-attention-dot" aria-hidden="true" />}
+      </span>
+    </button>
+  );
 }
 
-function Field({ label, help, full, children }: { label: string; help?: string; full?: boolean; children: React.ReactNode }): React.JSX.Element {
-  return <div className={`field ${full ? "full" : ""}`}><span className="field-label">{label}</span>{children}{help && <span className="help">{help}</span>}</div>;
+function Field({ label, help, full, emphasis, children }: { label: string; help?: string; full?: boolean; emphasis?: boolean; children: React.ReactNode }): React.JSX.Element {
+  return <div className={`field ${full ? "full" : ""} ${emphasis ? "evidence-field" : ""}`}><span className="field-label">{label}</span>{children}{help && <span className="help">{help}</span>}</div>;
+}
+
+function ThemeSwitch({
+  appearance,
+  resolvedAppearance,
+  label,
+  lightLabel,
+  darkLabel,
+  systemLabel,
+  solarLabel,
+  solarCoordinatesLabel,
+  latitudeLabel,
+  longitudeLabel,
+  solarHelp,
+  solarStatus,
+  latitude = "",
+  longitude = "",
+  compact = false,
+  onCoordinateChange,
+  onChange,
+}: {
+  appearance: Appearance;
+  resolvedAppearance: ResolvedAppearance;
+  label: string;
+  lightLabel: string;
+  darkLabel: string;
+  systemLabel: string;
+  solarLabel: string;
+  solarCoordinatesLabel?: string;
+  latitudeLabel?: string;
+  longitudeLabel?: string;
+  solarHelp?: string;
+  solarStatus?: string;
+  latitude?: string;
+  longitude?: string;
+  compact?: boolean;
+  onCoordinateChange?: (field: "solarLatitude" | "solarLongitude", value: string) => void;
+  onChange: (appearance: Appearance) => void;
+}): React.JSX.Element {
+  const options: Array<{ value: Appearance; icon: string; label: string }> = [
+    { value: "light", icon: "☼", label: lightLabel },
+    { value: "dark", icon: "◐", label: darkLabel },
+    { value: "system", icon: "◒", label: systemLabel },
+    { value: "solar", icon: "◉", label: solarLabel },
+  ];
+  return (
+    <div className={`theme-picker ${compact ? "compact" : ""}`} role="group" aria-label={label}>
+      {!compact && <span className="theme-picker-label">{label}</span>}
+      <div className="theme-options">
+        {options.map((option) => (
+          <button
+            key={option.value}
+            type="button"
+            className={appearance === option.value ? "active" : ""}
+            aria-label={option.label}
+            aria-pressed={appearance === option.value}
+            title={compact ? option.label : undefined}
+            onClick={() => onChange(option.value)}
+          >
+            <span aria-hidden="true">{option.icon}</span>{!compact && option.label}
+          </button>
+        ))}
+      </div>
+      {!compact && appearance === "solar" && onCoordinateChange && (
+        <div className="solar-theme-settings" aria-label={solarCoordinatesLabel}>
+          <div className="solar-coordinate-grid">
+            <label>
+              <span>{latitudeLabel}</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={latitude}
+                placeholder="22.3193"
+                aria-invalid={!parseSolarCoordinates(latitude, longitude)}
+                onChange={(event) => onCoordinateChange("solarLatitude", event.target.value)}
+              />
+            </label>
+            <label>
+              <span>{longitudeLabel}</span>
+              <input
+                type="text"
+                inputMode="decimal"
+                value={longitude}
+                placeholder="114.1694"
+                aria-invalid={!parseSolarCoordinates(latitude, longitude)}
+                onChange={(event) => onCoordinateChange("solarLongitude", event.target.value)}
+              />
+            </label>
+          </div>
+          <p className={`solar-theme-status ${parseSolarCoordinates(latitude, longitude) ? "" : "invalid"}`}>
+            <span className={`solar-theme-orbit ${resolvedAppearance}`} aria-hidden="true" />
+            {solarStatus}
+          </p>
+          <p className="solar-theme-help">{solarHelp}</p>
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PolyUGeometry({ compact = false }: { compact?: boolean }): React.JSX.Element {
+  return (
+    <svg
+      className={`polyu-geometry ${compact ? "compact" : ""}`}
+      viewBox="0 0 180 180"
+      fill="none"
+      aria-hidden="true"
+      focusable="false"
+    >
+      <path className="geometry-primary" d="M96 20 160 84Q166 90 160 96L96 160Q90 166 84 160L20 96Q14 90 20 84L84 20Q90 14 96 20Z" />
+      <path className="geometry-secondary" d="M94 44 136 86Q140 90 136 94L94 136Q90 140 86 136L44 94Q40 90 44 86L86 44Q90 40 94 44Z" />
+      <path className="geometry-primary" d="M14 54H47Q54 54 54 47V14M126 14V47Q126 54 133 54H166M166 126H133Q126 126 126 133V166M54 166V133Q54 126 47 126H14" />
+      <path className="geometry-secondary" d="M54 14 85 45Q90 50 95 45L126 14M166 54 135 85Q130 90 135 95L166 126M126 166 95 135Q90 130 85 135L54 166M14 126 45 95Q50 90 45 85L14 54" />
+      <g className="geometry-wordmark">
+        <path className="geometry-wordmark-plate" d="M94 57 123 86Q127 90 123 94L94 123Q90 127 86 123L57 94Q53 90 57 86L86 57Q90 53 94 57Z" />
+        <text className="geometry-wordmark-name" x="90" y="87" textAnchor="middle">PolyU</text>
+        <text className="geometry-wordmark-job" x="90" y="102" textAnchor="middle">JOB</text>
+      </g>
+    </svg>
+  );
 }

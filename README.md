@@ -5,23 +5,30 @@ A local-first Chrome extension that extracts credible job postings from the Poly
 ## Included
 
 - Manifest V3 extension built with React and TypeScript
-- Local student profile and preferences
+- Privacy-minimized student profile containing matching-related fields only; no stored name, personal summary, email, or phone
 - CV-first onboarding with local PDF, DOCX, TXT, and MD text extraction
 - Optional AI extraction into an editable structured candidate profile
 - Optional AES-256-GCM encrypted local vault for the student profile and AI API keys
 - Transparent ranking formula: major 40%, skills 30%, interests 15%, location 5%, period 10%
 - Reversible low-match filtering
 - Strict JSON-LD and semantic DOM extraction with safe failure behavior
-- Optional, user-triggered AI analysis and company-reputation estimate
+- Optional, consent-gated AI analysis started manually or by an enabled Job Watch schedule, plus source-backed company credibility research through OpenAI web search or Gemini Google Search grounding
 - Versioned, revocable consent required before authenticated job details can be sent to an AI provider
-- One independent AI request per collected job, extracting work location, hours, posting/closing/start/end dates, employment period, required skills, and relevant majors
+- Local title-first prefiltering before detail crawling, reducing detail/API work without spending tokens during the first stage
+- One independent AI request per retained and verified job, extracting work location, hours, posting/closing/start/end dates, employment period, required skills, and relevant majors
 - Strict authenticated detail crawling with numeric-ID/title verification, two direct-fetch attempts, and a same-origin dynamically rendered fallback before AI scoring
-- Configurable Top 20, Top 50, Top 100, or custom multi-page job collection (Top 50 by default), counted after target job-type tag filtering
+- Configurable Top 20, Top 50, Top 100, or custom multi-page title scan (Top 100 by default), followed by a configurable detail/AI candidate cap (40 by default)
 - Draggable Job Assistant launcher with a locally persisted, viewport-safe position
+- Experimental Job Watch tasks that revisit a user-saved PolyU search daily or weekly in a non-active tab, deduplicate results locally, notify on new jobs, and export CSV, JSON, or Markdown
 - Visible five-part score breakdown; the total is always calculated from the disclosed weights
+- Separate company profile labels (established enterprise, established technology, growth-stage, small/local, or limited public evidence), evidence confidence, and clickable sources
+- Confidence-weighted company ranking adjustment capped at ±10 points; no sources means no adjustment, and limited evidence is never treated as proof that a company is untrustworthy
+- Independent-evidence company search with an official-website discovery fallback only when evidence is insufficient
+- Two-layer provider/language/location-isolated caching (90 days for verified official websites, 30 days for grounded credibility, 24 hours for inconclusive results)
 - PolyU job requirement categories for Graduate, Part-time, Temporary, Internship, and Work-on-Campus positions
 - Natural-language search with a local fallback
 - Switchable English, Simplified Chinese, and Traditional Chinese interfaces
+- Day, night, system-following, and locally calculated sunrise/sunset appearance modes; the optional coordinate mode uses manually entered coordinates and requires no browser geolocation permission
 - Chinese-aware local query, location, and internship-month matching
 - Isolated Shadow DOM job-board interface, extension popup, and full settings page
 - Unit tests for extraction, scoring, search, authenticated access, and encrypted storage
@@ -39,23 +46,25 @@ The unpacked extension is written to `dist/`. In Chrome, open `chrome://extensio
 
 ## First use
 
-1. Open the extension settings and upload a PDF, DOCX, TXT, or MD CV. The extension fills basic fields locally without uploading the file.
+1. Open the extension settings and upload a PDF, DOCX, TXT, or MD CV. The extension fills matching-related fields locally and ignores contact details and personal summaries.
 2. Optionally select an AI provider, read and tick the authenticated-job data consent statement, save its API key, then choose **Extract key information with AI** and review every extracted field. API fields remain disabled until the current consent notice is accepted.
-3. Add or correct any information manually, especially interests, preferred locations, and availability.
+3. Add or correct any information manually, especially skills, internship experience, interests, preferred locations, and availability.
 4. Open **Security**, create a vault passphrase of at least 12 characters, and keep it somewhere safe. It cannot be recovered.
 5. Sign in to the PolyU Job Board and open a page containing job listings.
-6. Under **Matching & filters**, choose the target job types and Top 20, Top 50, Top 100, or a custom collection amount. Top 50 is the default.
-7. Open the assistant and choose **Collect Top N & AI score**. It reads every card's job-type tag independently, excludes types not selected in the profile, walks verified result-page controls until it reaches the requested eligible count, deduplicates by numeric ID, and only then reads details. Each job is sent in a separate API request for structured extraction and scoring before the complete set is ranked.
+6. Under **Matching & filters**, choose the target job types, the Top 20/50/100 or custom title-scan amount, and the maximum number of candidates that may proceed to detail and AI analysis. Defaults: 100 title cards and 40 detail candidates.
+7. Open the assistant and choose **Scan Top N, prefilter & AI score**. It reads every card's title and job-type tag independently, excludes unselected types, and ranks titles locally against the student's major, skills, and interests without using API tokens. Only the retained candidates proceed to verified detail crawling and individual AI requests.
 
-Each detail result must match the requested numeric job ID and title. A failed or redirected login page is never treated as a successful crawl. Jobs that still fail after retry and dynamic rendering remain visible with a local-only score and are not sent to the AI provider.
+Each detail result must match the requested numeric job ID and title. A failed or redirected login page is never treated as a successful crawl. Jobs that still fail after retry and dynamic rendering remain visible without a final score and are not sent to the AI provider.
 
 Opening or refreshing the Job Board never hides or rearranges its cards. DOM filtering remains inactive until the user explicitly starts collection from the assistant; a new page load resets that activation.
 
 ## Matching pipeline
 
-`CV upload → local basic extraction → optional AI key-information extraction → user review → per-card job-type tag filter → multi-page listing collection → authenticated job-detail collection → per-factor scoring → fixed-weight total → ranking`
+`CV upload → local basic extraction → optional AI key-information extraction → user review → job-type filter → configurable title scan → local title prefilter → authenticated detail crawl for retained candidates → per-factor scoring → fixed-weight personal match → source-backed company research → confidence-limited ranking adjustment → ranking`
 
-The five factors are major relevance 40%, skill matching 30%, career interests 15%, location 5%, and internship period 10%. AI may propose each factor score and extract missing job fields, but it cannot provide an independent total: the extension calculates the final score from those five visible components.
+The five personal-match factors remain major relevance 40%, skill matching 30%, career interests 15%, location 5%, and internship period 10%. AI may propose each factor score and extract missing job fields, but it cannot provide an independent personal-match total: the extension calculates it from those five visible components.
+
+Company credibility is a separate ranking signal. A source-backed score is centered at neutral 50 and can move the displayed ranking score by at most ±10 points; the adjustment is multiplied by evidence confidence. The first search prioritizes independent evidence. When that evidence is insufficient, a second grounded search tries to identify the official website by checking at least two signals such as company name, location/address, business activity, and contact domain. A source-backed website is saved only when the exact entity can be resolved; ambiguous same-name companies stop with a neutral factor. An official website by itself produces no credibility adjustment. Company size and credibility are deliberately separate: a small or early-stage employer can still be credible, and “limited public evidence” is an uncertainty label rather than an accusation.
 
 Job type is intentionally separate from that total. Students can select multiple target categories in their profile, use the category pills and counts on the ranking panel, and include a category in natural-language searches. Detected categories appear on each job card.
 
@@ -79,6 +88,16 @@ The collapsed Job Assistant can be dragged with mouse, pen, or touch. The open p
 
 The ranking panel's profile setup action asks the background service worker to open `options.html#profile`. The settings page follows that section link, so the action opens the personal profile directly (after the local-vault unlock screen when encryption is enabled).
 
+## Job Watch
+
+Job Watch is an experimental advanced feature. On a valid PolyU search page, choose **Save current search** in the Job Assistant, then finish the schedule under **Settings → Advanced · Job Watch**. A task can run daily or weekly at a local time, read a custom limit from 1 to 200 jobs, pause or resume, run immediately, and optionally catch up once when Chrome restarts after a missed schedule.
+
+At run time, the extension creates a non-active tab for the exact saved URL and reuses Chrome's existing browser-managed PolyU session. It never stores a PolyU username, password, cookie, session token, or verification code. Sign-in pages, verification challenges, unrecognized redirects, missing content scripts, page-change loops, and unverified pagination stop the run safely and produce an attention notification instead of a false completion message.
+
+Verified results are deduplicated using the numeric PolyU job ID when available, with a normalized title/company/location/URL fallback. Old local-rule scores are removed during migration. The local list displays and sorts only the final AI ranking score (the fixed-weight AI profile match plus any confidence-limited company adjustment); jobs not yet analyzed are marked as awaiting AI. The list supports new, seen, saved, applied, and ignored states, local notes, task/status/date filters, batch status changes, original-page links, and UTF-8 CSV, JSON, or Markdown downloads. At most 2,000 recent result records are retained in `chrome.storage.local`.
+
+An enabled scheduled run first filters titles locally, verifies the shortlisted authenticated detail pages, and then sends one verified job per request to the selected AI provider. It runs only while the current job-data consent notice is accepted; otherwise the task is marked as needing attention. Company names and rough locations are additionally sent only when company web research is enabled. Chrome must be running, alarms do not wake a sleeping or powered-off device, and provider requests may incur the user's own API charges. Email summaries are not included in this version.
+
 ## Extraction compatibility
 
 The public website redirects job seekers to PolyU SSO, so authenticated listing markup is not available to this project. The extractor first consumes Schema.org `JobPosting` data, then checks only links and containers with credible job semantics. It does not use broad selectors that could hide unrelated page sections.
@@ -87,5 +106,7 @@ If the authenticated board uses opaque links with no structured or semantic job 
 
 ## AI behavior
 
-Local ranking does not require an API key. AI requests are made directly from the extension service worker to the selected provider and only after a user action. Company reputation is clearly treated as an estimate based on supplied posting context; this build does not claim to perform live web research.
+Local personal matching does not require an API key. AI requests are made directly from the extension service worker to the selected provider and only after a user action and the current authenticated-job consent notice is accepted.
+
+With company research enabled, OpenAI uses the Responses API `web_search` tool and Gemini uses `google_search` grounding. The extension validates and displays returned HTTP(S) source links. It searches independent evidence first and performs a second official-website discovery search only when the first result is insufficient and no recent discovery cache exists. Verified website identities are cached for 90 days; grounded credibility results for 30 days; inconclusive results for 24 hours. Credibility cache keys include provider, interface language, normalized company name, and rough location so same-name entities in different locations do not share a result. Two links from the same base domain still count as one independent source. The selected provider receives only the company name and rough job location for these requests. DeepSeek remains neutral because this build does not use an unverified source-backed DeepSeek search path. Provider requests time out after 60 seconds, and repeated failures stop the remaining batch. Live-search results can be incomplete or wrong and may incur extra provider search/token charges, so users should open the displayed sources before relying on a ranking.
 "# PolyU-Job-Assistant" 

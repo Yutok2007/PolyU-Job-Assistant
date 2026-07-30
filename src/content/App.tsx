@@ -1,21 +1,36 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { filterJobsForQuery, parseQueryLocally } from "../analysis/search";
-import { calculateWeightedScore, normalize, rankJobs, recommendationFor } from "../analysis/scoring";
+import { prefilterJobsByTitle } from "../analysis/titlePrefilter";
+import { normalize, rankJobs } from "../analysis/scoring";
+import { applyAiJobResults, applyCompanyResearch } from "../analysis/aiJobScoring";
 import { createTranslator, jobCategoryLabel, recommendationLabel, type Translate } from "../i18n";
+import { polyuApplyByEmailUrl } from "../polyuJobUrls";
+import { BrandIcon } from "../components/BrandIcon";
+import { createJobWatchTranslator } from "../jobWatch/i18n";
+import { POLYU_JOB_LIST_URL, saveJobWatchDraft, syncJobWatchAiScores } from "../jobWatch/storage";
 import { JOB_CATEGORY_ORDER } from "../analysis/jobCategories";
 import { getWidgetPosition, savePreferences, saveWidgetPosition } from "../storage";
 import { crawlJobDetails } from "../extractor/detailCrawler";
 import { collectJobsAcrossPages } from "../extractor/pageCollector";
-import { normalizeCollectionLimit } from "../preferences";
+import { normalizeCollectionLimit, normalizeDetailAnalysisLimit } from "../preferences";
 import { clampWidgetPosition, passedDragThreshold } from "./widgetPosition";
+import { useResolvedAppearance } from "../useResolvedAppearance";
+import {
+  consumePendingSettingsSection,
+  requestSettingsSection,
+  type SettingsSection,
+} from "./settingsNavigation";
 import { shouldApplyBoardFiltering } from "./visibilityPolicy";
 import {
   DEFAULT_PREFERENCES,
   DEFAULT_PROFILE,
   type AiJobResult,
+  type CompanyCredibilityResearch,
+  type CompanyProfileTier,
   type JobCategory,
   type JobPosting,
   type Language,
+  type OfficialWebsiteStatus,
   type Preferences,
   type RankedJob,
   type StudentProfile,
@@ -29,6 +44,7 @@ type Tab = "ranked" | "search";
 interface AiResponse {
   ok: boolean;
   results?: AiJobResult[];
+  result?: CompanyCredibilityResearch;
   filters?: StructuredSearchFilters;
   error?: string;
 }
@@ -39,8 +55,6 @@ interface PublicStateResponse {
   preferences?: Preferences;
   code?: "VAULT_LOCKED" | "STATE_ERROR";
 }
-
-type SettingsSection = "profile" | "matching" | "ai" | "security";
 
 interface WidgetDragState {
   pointerId: number;
@@ -71,41 +85,6 @@ function matchesTargetCategories(job: JobPosting, categories: JobCategory[]): bo
   return !categories.length || job.categories.some((category) => categories.includes(category));
 }
 
-function mergeAiResults(jobs: RankedJob[], results: AiJobResult[]): RankedJob[] {
-  const byId = new Map(results.map((result) => [result.id, result]));
-  return jobs.map((job) => {
-    const result = byId.get(job.id);
-    if (!result) return job;
-    const breakdown = { ...job.breakdown, ...result.breakdown };
-    const matchScore = calculateWeightedScore(breakdown);
-    const extracted = result.extractedJob;
-    return {
-      ...job,
-      requiredSkills: extracted?.requiredSkills?.length ? extracted.requiredSkills : job.requiredSkills,
-      preferredMajors: extracted?.preferredMajors?.length ? extracted.preferredMajors : job.preferredMajors,
-      location: extracted?.location || job.location,
-      internshipPeriod: extracted?.internshipPeriod || job.internshipPeriod,
-      postingDate: extracted?.postingDate || job.postingDate,
-      closingDate: extracted?.closingDate || job.closingDate,
-      startDate: extracted?.startDate || job.startDate,
-      endDate: extracted?.endDate || job.endDate,
-      workingHours: extracted?.workingHours || job.workingHours,
-      categories: job.categories.length ? job.categories : (extracted?.categories || []),
-      breakdown,
-      matchScore,
-      technicalMatchScore: Math.round((breakdown.major + breakdown.skills) / 2),
-      recommendation: recommendationFor(matchScore),
-      reasons: result.matchingReasons?.length ? result.matchingReasons : job.reasons,
-      companyReputationScore: result.companyReputationScore,
-      companyReputationExplanation: result.companyReputationExplanation,
-      missingSkills: result.missingSkills,
-      aiExplanation: result.explanation,
-      aiAnalysisComplete: true,
-    };
-  }).sort((a, b) => b.matchScore - a.matchScore)
-    .map((job, index) => ({ ...job, rank: index + 1 }));
-}
-
 function localizedReason(job: RankedJob, profile: StudentProfile, t: Translate): string {
   if (job.aiExplanation) return job.aiExplanation;
   if (job.breakdown.major >= 70) {
@@ -133,7 +112,7 @@ export function App(): React.JSX.Element {
   const [query, setQuery] = useState("");
   const [searchResults, setSearchResults] = useState<RankedJob[] | null>(null);
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState<{ type: "warning" | "error"; text: string } | null>(null);
+  const [message, setMessage] = useState<{ type: "warning" | "error" | "success"; text: string } | null>(null);
   const [vaultLocked, setVaultLocked] = useState(false);
   const [analysisProgress, setAnalysisProgress] = useState("");
   const [categoryFilters, setCategoryFilters] = useState<JobCategory[]>([]);
@@ -143,6 +122,7 @@ export function App(): React.JSX.Element {
   const [renderedWidgetPosition, setRenderedWidgetPosition] = useState<WidgetPosition | null>(null);
   const [viewportRevision, setViewportRevision] = useState(0);
   const storedCategorySignature = useRef<string | null>(null);
+  const storedPrefilterProfileSignature = useRef<string | null>(null);
   const launcherRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLElement>(null);
   const dragState = useRef<WidgetDragState | null>(null);
@@ -150,6 +130,7 @@ export function App(): React.JSX.Element {
   const collectionInProgress = useRef(false);
   const collectedJobs = useRef<JobPosting[]>([]);
   const currentPageJobs = useRef<JobPosting[]>([]);
+  const titleExcludedIds = useRef<Set<string>>(new Set());
 
   const refresh = useCallback(async () => {
     if (collectionInProgress.current) return;
@@ -162,18 +143,33 @@ export function App(): React.JSX.Element {
       setProfile(DEFAULT_PROFILE);
       setPreferences(response.preferences || DEFAULT_PREFERENCES);
       setCategoryExcludedIds([]);
+      titleExcludedIds.current.clear();
       setJobs(rankJobs(allExtracted, DEFAULT_PROFILE));
       return;
     }
     const targetCategories = response.state.profile.targetJobCategories;
-    const extracted = allExtracted.filter((job) => matchesTargetCategories(job, targetCategories));
-    const excludedOnPage = pageJobs.filter((job) => !matchesTargetCategories(job, targetCategories)).map((job) => job.id);
+    const nextCategorySignature = [...targetCategories].sort().join("|");
+    const nextPrefilterProfileSignature = JSON.stringify({
+      major: response.state.profile.major,
+      department: response.state.profile.department,
+      skills: [...response.state.profile.skills].sort(),
+      internshipExperiences: [...response.state.profile.internshipExperiences].sort(),
+      interestedFields: [...response.state.profile.interestedFields].sort(),
+      careerInterests: [...response.state.profile.careerInterests].sort(),
+      targetCategories: [...targetCategories].sort(),
+    });
+    const categoriesChanged = storedCategorySignature.current !== nextCategorySignature;
+    const prefilterProfileChanged = storedPrefilterProfileSignature.current !== nextPrefilterProfileSignature;
+    if (prefilterProfileChanged) titleExcludedIds.current.clear();
+    const extracted = allExtracted.filter((job) => matchesTargetCategories(job, targetCategories) && !titleExcludedIds.current.has(job.id));
+    const excludedOnPage = pageJobs
+      .filter((job) => !matchesTargetCategories(job, targetCategories) || titleExcludedIds.current.has(job.id))
+      .map((job) => job.id);
     setVaultLocked(false);
     setProfile(response.state.profile);
     setPreferences(response.state.preferences);
     setJobs(rankJobs(extracted, response.state.profile));
-    const nextCategorySignature = [...response.state.profile.targetJobCategories].sort().join("|");
-    if (storedCategorySignature.current !== nextCategorySignature) {
+    if (categoriesChanged) {
       setCategoryFilters(response.state.profile.targetJobCategories);
       setCategoryExcludedIds(excludedOnPage);
       collectedJobs.current = collectedJobs.current.filter((job) => matchesTargetCategories(job, targetCategories));
@@ -181,6 +177,7 @@ export function App(): React.JSX.Element {
     } else if (excludedOnPage.length) {
       setCategoryExcludedIds((current) => [...new Set([...current, ...excludedOnPage])]);
     }
+    storedPrefilterProfileSignature.current = nextPrefilterProfileSignature;
   }, []);
 
   useEffect(() => {
@@ -284,14 +281,25 @@ export function App(): React.JSX.Element {
     if (vaultLocked) return new Set<string>();
     const result = new Set(categoryExcludedIds);
     jobs.filter((job) => {
-      const belowScore = Boolean(preferences?.filteringEnabled && job.matchScore < preferences.hideThreshold);
+      const belowScore = Boolean(
+        preferences?.filteringEnabled
+        && job.aiAnalysisComplete === true
+        && job.matchScore < preferences.hideThreshold,
+      );
       const outsideCategory = Boolean(categoryFilters.length && !job.categories.some((category) => categoryFilters.includes(category)));
       return belowScore || outsideCategory;
     }).forEach((job) => result.add(job.id));
     return result;
   }, [jobs, preferences, vaultLocked, categoryFilters, categoryExcludedIds]);
   const language = preferences?.language ?? "en";
+  const resolvedAppearance = useResolvedAppearance(preferences ?? DEFAULT_PREFERENCES);
   const t = createTranslator(language);
+  const watchT = createJobWatchTranslator(language);
+
+  useEffect(() => {
+    const pendingSection = consumePendingSettingsSection();
+    if (pendingSection) void openSettings(pendingSection);
+  }, []);
 
   useEffect(() => {
     if (shouldApplyBoardFiltering(
@@ -319,8 +327,25 @@ export function App(): React.JSX.Element {
 
   async function openSettings(section: SettingsSection): Promise<void> {
     try {
-      const response = await chrome.runtime.sendMessage({ type: "OPEN_SETTINGS", section }) as { ok?: boolean; error?: string };
-      if (!response?.ok) throw new Error(response?.error || t("openSettingsFailed"));
+      const result = await requestSettingsSection(section, t("openSettingsFailed"));
+      if (result === "recovering") {
+        setMessage({ type: "warning", text: t("extensionContextReloading") });
+      }
+    } catch (error) {
+      setMessage({ type: "error", text: error instanceof Error ? error.message : t("openSettingsFailed") });
+    }
+  }
+
+  async function captureCurrentSearch(): Promise<void> {
+    try {
+      const title = document.title.replace(/\s*[|·-]\s*(?:PolyU|Job Board).*$/i, "").trim();
+      await saveJobWatchDraft({
+        searchUrl: POLYU_JOB_LIST_URL,
+        suggestedName: title && title.length <= 100 ? title : "PolyU job search",
+        capturedAt: Date.now(),
+      });
+      setMessage({ type: "success", text: watchT("captured") });
+      await openSettings("advanced");
     } catch (error) {
       setMessage({ type: "error", text: error instanceof Error ? error.message : t("openSettingsFailed") });
     }
@@ -340,8 +365,17 @@ export function App(): React.JSX.Element {
           setAnalysisProgress(t("collectionProgress", { collected, excluded, target, page: pagesVisited }));
         },
       });
-      setCategoryExcludedIds(collection.excludedIds);
-      const crawl = await crawlJobDetails(collection.jobs, (completed, total) => {
+      const detailLimit = normalizeDetailAnalysisLimit(preferences?.detailAnalysisLimit, collection.target);
+      const prefilter = prefilterJobsByTitle(collection.jobs, profile, detailLimit);
+      titleExcludedIds.current = new Set(prefilter.excluded.map((job) => job.id));
+      setCategoryExcludedIds([...new Set([...collection.excludedIds, ...titleExcludedIds.current])]);
+      setAnalysisProgress(t("titlePrefilterProgress", {
+        selected: prefilter.selected.length,
+        total: collection.jobs.length,
+        excluded: prefilter.excluded.length,
+        saving: prefilter.estimatedReductionPercent,
+      }));
+      const crawl = await crawlJobDetails(prefilter.selected, (completed, total) => {
         setAnalysisProgress(t("crawlProgress", { completed, total }));
       });
       const crawled = crawl.jobs;
@@ -352,17 +386,92 @@ export function App(): React.JSX.Element {
       const verifiedIds = new Set(crawl.verifiedIds);
       const analysisQueue = ranked.filter((job) => verifiedIds.has(job.id));
       if (!analysisQueue.length) throw new Error(t("noVerifiedJobDetails"));
+      let aiAnalysisCompleted = 0;
+      let aiAnalysisFailed = 0;
+      let aiAnalysisSkipped = 0;
+      let consecutiveAiFailures = 0;
+      let firstAiError = "";
       for (let index = 0; index < analysisQueue.length; index += 1) {
         setAnalysisProgress(t("aiScoreProgress", { completed: index + 1, total: analysisQueue.length }));
-        const response = await chrome.runtime.sendMessage({ type: "AI_ANALYZE_JOBS", jobs: [analysisQueue[index]] }) as AiResponse;
-        if (!response.ok || !response.results) throw new Error(response.error || t("aiAnalysisFailed"));
-        ranked = mergeAiResults(ranked, response.results);
-        setJobs(ranked);
+        try {
+          const response = await chrome.runtime.sendMessage({ type: "AI_ANALYZE_JOBS", jobs: [analysisQueue[index]] }) as AiResponse;
+          if (!response.ok || !response.results?.length) throw new Error(response.error || t("aiAnalysisFailed"));
+          ranked = applyAiJobResults(ranked, response.results);
+          setJobs(ranked);
+          aiAnalysisCompleted += 1;
+          consecutiveAiFailures = 0;
+        } catch (error) {
+          aiAnalysisFailed += 1;
+          firstAiError ||= error instanceof Error ? error.message : String(error);
+          consecutiveAiFailures += 1;
+          if (consecutiveAiFailures >= 2) {
+            aiAnalysisSkipped = analysisQueue.length - index - 1;
+            break;
+          }
+        }
       }
-      setAnalysisProgress(t("analysisComplete", { count: analysisQueue.length, total: ranked.length }));
+      await syncJobWatchAiScores(ranked).catch(() => undefined);
+      const companies = [...new Map(
+        ranked
+          .filter((job) => verifiedIds.has(job.id) && normalize(job.company).length >= 2)
+          .map((job) => [normalize(job.company), { company: job.company, location: job.location }]),
+      ).values()];
+      let companyResearchCompleted = 0;
+      let companyResearchUnavailable = 0;
+      let companyResearchFailed = 0;
+      let companyResearchSkipped = 0;
+      let firstCompanyError = "";
+      for (let index = 0; index < companies.length; index += 1) {
+        const company = companies[index];
+        setAnalysisProgress(t("companyResearchProgress", { completed: index + 1, total: companies.length, company: company.company }));
+        try {
+          const response = await chrome.runtime.sendMessage({ type: "AI_RESEARCH_COMPANY", ...company }) as AiResponse;
+          if (!response.ok || !response.result) throw new Error(response.error || t("companyResearchFailed"));
+          ranked = applyCompanyResearch(ranked, response.result);
+          setJobs(ranked);
+          if (response.result.status === "unsupported") {
+            companyResearchUnavailable += companies.length - index;
+            for (const remaining of companies.slice(index + 1)) {
+              ranked = applyCompanyResearch(ranked, {
+                ...response.result,
+                company: remaining.company,
+                normalizedCompany: normalize(remaining.company),
+              });
+            }
+            setJobs(ranked);
+            break;
+          }
+          companyResearchCompleted += 1;
+        } catch (error) {
+          companyResearchFailed += 1;
+          companyResearchSkipped = companies.length - index - 1;
+          firstCompanyError ||= error instanceof Error ? error.message : String(error);
+          break;
+        }
+      }
+      await syncJobWatchAiScores(ranked).catch(() => undefined);
+      setAnalysisProgress(t("analysisComplete", {
+        screened: collection.jobs.length,
+        candidates: prefilter.selected.length,
+        count: aiAnalysisCompleted,
+        companies: companyResearchCompleted,
+        saving: prefilter.estimatedReductionPercent,
+      }));
       const warnings: string[] = [];
       if (crawl.failedIds.length) warnings.push(t("crawlIncomplete", { verified: crawl.verifiedIds.length, total: crawled.length, failed: crawl.failedIds.length }));
       if (!collection.reachedTarget) warnings.push(t("collectionStopped", { collected: collection.collected, target: collection.target }));
+      if (aiAnalysisFailed || aiAnalysisSkipped) warnings.push(t("aiPartialFailure", {
+        completed: aiAnalysisCompleted,
+        failed: aiAnalysisFailed,
+        skipped: aiAnalysisSkipped,
+        error: firstAiError,
+      }));
+      if (companyResearchUnavailable) warnings.push(t("companyResearchUnavailable", { count: companyResearchUnavailable }));
+      if (companyResearchFailed || companyResearchSkipped) warnings.push(t("companyResearchPartialFailure", {
+        failed: companyResearchFailed,
+        skipped: companyResearchSkipped,
+        error: firstCompanyError,
+      }));
       if (warnings.length) setMessage({ type: "warning", text: warnings.join(" ") });
     } catch (error) {
       setMessage({ type: "error", text: error instanceof Error ? error.message : t("aiAnalysisFailed") });
@@ -389,7 +498,8 @@ export function App(): React.JSX.Element {
     setBusy(false);
   }
 
-  const visibleJobs = jobs.length - hiddenIds.size;
+  const visibleJobs = jobs.reduce((count, job) => count + (hiddenIds.has(job.id) ? 0 : 1), 0);
+  const bestAiScore = jobs.find((job) => job.aiAnalysisComplete === true)?.rankingScore ?? 0;
   const unfilteredDisplayedJobs = tab === "search" && searchResults ? searchResults : jobs;
   const displayedJobs = categoryFilters.length
     ? unfilteredDisplayedJobs.filter((job) => job.categories.some((category) => categoryFilters.includes(category)))
@@ -410,6 +520,7 @@ export function App(): React.JSX.Element {
       <button
         ref={launcherRef}
         className={`launcher ${renderedWidgetPosition ? "positioned" : ""}`}
+        data-theme={resolvedAppearance}
         style={renderedWidgetPosition ? { left: renderedWidgetPosition.x, top: renderedWidgetPosition.y } : undefined}
         type="button"
         onClick={openLauncher}
@@ -420,7 +531,7 @@ export function App(): React.JSX.Element {
         aria-label={t("launcher")}
         title={t("dragWidget")}
       >
-        <span className="launcher-mark">P</span>
+        <BrandIcon className="launcher-mark" />
         {t("launcher")}
         <span className="launcher-count">{jobs.length}</span>
       </button>
@@ -431,6 +542,7 @@ export function App(): React.JSX.Element {
     <section
       ref={panelRef}
       className={`panel ${renderedWidgetPosition ? "positioned" : ""}`}
+      data-theme={resolvedAppearance}
       style={renderedWidgetPosition ? { left: renderedWidgetPosition.x, top: renderedWidgetPosition.y } : undefined}
       lang={language}
       aria-label={t("extensionName")}
@@ -452,7 +564,7 @@ export function App(): React.JSX.Element {
         <div className="summary-row">
           <div className="summary-card"><span className="summary-value">{jobs.length}</span><span className="summary-label">{t("found")}</span></div>
           <div className="summary-card"><span className="summary-value">{visibleJobs}</span><span className="summary-label">{t("shown")}</span></div>
-          <div className="summary-card"><span className="summary-value">{jobs[0]?.matchScore ?? 0}%</span><span className="summary-label">{t("bestMatch")}</span></div>
+          <div className="summary-card"><span className="summary-value">{bestAiScore}%</span><span className="summary-label">{t("bestMatch")}</span></div>
         </div>
       </header>
       <nav className="tabs" aria-label="Assistant sections">
@@ -488,9 +600,14 @@ export function App(): React.JSX.Element {
                 <input type="checkbox" checked={preferences?.filteringEnabled ?? false} onChange={() => void toggleFiltering()} />
                 {t("hideBelow", { threshold: preferences?.hideThreshold ?? 40 })}
               </label>
-              <button className="button" type="button" disabled={busy || (!jobs.length && !currentPageJobs.current.length)} onClick={() => void runAiAnalysis()}>
-                {busy ? t("analyzing") : t("aiAnalyze", { count: normalizeCollectionLimit(preferences?.collectionLimit) })}
-              </button>
+              <div className="toolbar-actions">
+                <button className="button secondary" type="button" disabled={busy} onClick={() => void captureCurrentSearch()}>
+                  {watchT("saveCurrentSearch")}
+                </button>
+                <button className="button" type="button" disabled={busy || (!jobs.length && !currentPageJobs.current.length)} onClick={() => void runAiAnalysis()}>
+                  {busy ? t("analyzing") : t("aiAnalyze", { count: normalizeCollectionLimit(preferences?.collectionLimit) })}
+                </button>
+              </div>
             </div>
             <JobList jobs={displayedJobs} profile={profile || DEFAULT_PROFILE} t={t} showDetails={preferences?.showMatchBadges ?? true} emptyText={t("noCredibleJobs")} />
           </>
@@ -521,20 +638,25 @@ function JobList({ jobs, emptyText, showDetails, profile, t }: { jobs: RankedJob
   if (!jobs.length) return <div className="empty">{emptyText}</div>;
   return (
     <div className="job-list">
-      {jobs.map((job) => (
+      {jobs.map((job) => {
+        const applyByEmailUrl = polyuApplyByEmailUrl(job.url);
+        return (
         <article className="job-card" key={job.id}>
           <div className="job-top">
-            <span className="rank">{job.rank}</span>
+            <span className="rank">{job.aiAnalysisComplete === true ? job.rank : "—"}</span>
             <div>
               <h3 className="job-title">{job.title}</h3>
               <p className="company">{job.company || t("companyUnknown")}</p>
             </div>
-            <span className="score">{job.matchScore}%</span>
+            <span className="score">
+              <strong>{job.aiAnalysisComplete === true ? `${job.rankingScore}%` : "—"}</strong>
+              <small>{job.aiAnalysisComplete === true ? t("rankingScore") : t("aiScorePending")}</small>
+            </span>
           </div>
-          {showDetails && <p className="reason">{localizedReason(job, profile, t)}</p>}
+          {showDetails && job.aiAnalysisComplete === true && <p className="reason">{localizedReason(job, profile, t)}</p>}
           {job.detailCrawlStatus === "failed" && <p className="crawl-status failed">{t("jobDetailUnverified")}</p>}
           {job.detailCrawlStatus === "verified" && <p className="crawl-status verified">{job.aiAnalysisComplete ? t("jobDetailAiVerified") : t("jobDetailVerified")}</p>}
-          {showDetails && (
+          {showDetails && job.aiAnalysisComplete === true && (
             <div className="score-breakdown" aria-label={t("scoreBreakdown")}>
               <ScorePart label={t("scoreMajor")} value={job.breakdown.major} />
               <ScorePart label={t("scoreSkills")} value={job.breakdown.skills} />
@@ -543,6 +665,7 @@ function JobList({ jobs, emptyText, showDetails, profile, t }: { jobs: RankedJob
               <ScorePart label={t("scorePeriod")} value={job.breakdown.period} />
             </div>
           )}
+          {showDetails && job.companyResearchStatus && <CompanyCredibility job={job} t={t} />}
           {showDetails && Boolean(job.missingSkills?.length) && <p className="missing-skills"><strong>{t("missingSkills")}:</strong> {job.missingSkills?.join(", ")}</p>}
           {showDetails && (
             <div className="job-facts">
@@ -559,16 +682,86 @@ function JobList({ jobs, emptyText, showDetails, profile, t }: { jobs: RankedJob
           )}
           {showDetails && (
             <div className="meta">
-              <span className="chip">{recommendationLabel(job.recommendation, t)}</span>
+              {job.aiAnalysisComplete === true && <span className="chip">{recommendationLabel(job.recommendation, t)}</span>}
               {job.location && <span className="chip">{job.location}</span>}
               {job.categories.map((category) => <span className="chip category-chip" key={category}>{jobCategoryLabel(category, t)}</span>)}
-              {job.companyReputationScore !== undefined && <span className="chip">{t("reputation", { score: job.companyReputationScore })}</span>}
+              {job.aiAnalysisComplete === true && <span className="chip">{t("profileMatch", { score: job.matchScore })}</span>}
             </div>
           )}
-          <a className="job-link" href={job.url} target="_blank" rel="noreferrer">{t("viewPosting")}</a>
+          <div className="job-links">
+            <a className="job-link" href={job.url} target="_blank" rel="noreferrer">{t("viewPosting")}</a>
+            {applyByEmailUrl && (
+              <a className="job-link email-link" href={applyByEmailUrl} target="_blank" rel="noreferrer">
+                {t("applyByEmail")}
+              </a>
+            )}
+          </div>
         </article>
-      ))}
+        );
+      })}
     </div>
+  );
+}
+
+function companyTierLabel(tier: CompanyProfileTier | undefined, t: Translate): string {
+  switch (tier) {
+    case "established-enterprise": return t("companyTierEstablishedEnterprise");
+    case "established-technology": return t("companyTierEstablishedTechnology");
+    case "growth-stage": return t("companyTierGrowthStage");
+    case "small-or-local": return t("companyTierSmallLocal");
+    case "limited-public-evidence": return t("companyTierLimitedEvidence");
+    default: return t("companyTierUnknown");
+  }
+}
+
+function officialWebsiteStatusLabel(status: OfficialWebsiteStatus | undefined, t: Translate): string {
+  switch (status) {
+    case "verified": return t("companyOfficialWebsiteStatusVerified");
+    case "possible": return t("companyOfficialWebsiteStatusPossible");
+    case "not-found": return t("companyOfficialWebsiteStatusNotFound");
+    case "ambiguous": return t("companyOfficialWebsiteStatusAmbiguous");
+    case "search-failed": return t("companyOfficialWebsiteStatusSearchFailed");
+    default: return "";
+  }
+}
+
+function CompanyCredibility({ job, t }: { job: RankedJob; t: Translate }): React.JSX.Element {
+  const sources = job.companyResearchSources || [];
+  return (
+    <section className={`company-research ${job.companyResearchStatus}`} aria-label={t("companyCredibilityTitle")}>
+      <div className="company-research-head">
+        <strong>{t("companyCredibilityTitle")}</strong>
+        <span>{companyTierLabel(job.companyProfileTier, t)}</span>
+        {job.companyReputationScore !== undefined && (
+          <b>{t("companyCredibilityScore", { score: job.companyReputationScore, confidence: job.companyCredibilityConfidence || 0 })}</b>
+        )}
+      </div>
+      <p>{job.companyReputationExplanation || t("companyResearchNoSources")}</p>
+      {job.companyOfficialWebsiteStatus && (
+        <div className={`company-official-website ${job.companyOfficialWebsiteStatus}`}>
+          <div>
+            <strong>{t("companyOfficialWebsite")}</strong>
+            <span>{officialWebsiteStatusLabel(job.companyOfficialWebsiteStatus, t)}</span>
+            {job.companyOfficialWebsiteConfidence !== undefined && (
+              <small>{t("companyOfficialWebsiteConfidence", { confidence: job.companyOfficialWebsiteConfidence })}</small>
+            )}
+          </div>
+          {job.companyOfficialWebsite && (
+            <a href={job.companyOfficialWebsite} target="_blank" rel="noreferrer noopener">{job.companyOfficialWebsite}</a>
+          )}
+          {job.companyOfficialWebsiteReason && <p>{job.companyOfficialWebsiteReason}</p>}
+        </div>
+      )}
+      {sources.length > 0 && (
+        <div className="company-sources">
+          <span>{t("companySources")}</span>
+          {sources.map((source, index) => (
+            <a href={source.url} target="_blank" rel="noreferrer noopener" key={`${source.url}-${index}`}>{index + 1}. {source.title}</a>
+          ))}
+        </div>
+      )}
+      <small>{t("companyRankingImpact")}</small>
+    </section>
   );
 }
 

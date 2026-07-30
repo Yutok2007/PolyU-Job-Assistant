@@ -19,6 +19,19 @@ describe("job extractor", () => {
     expect(jobs[0]).toMatchObject({ title: "Control Systems Intern", company: "Example Engineering", source: "json-ld" });
   });
 
+  it("does not expose an expired structured job to ranking or detail crawling", () => {
+    document.body.innerHTML = `<script type="application/ld+json">${JSON.stringify({
+      "@type": "JobPosting",
+      title: "Expired Graduate Role",
+      description: "This historical role is no longer active.",
+      hiringOrganization: { name: "Example Engineering" },
+      validThrough: "2020-01-01",
+      url: "/jobs/40",
+    })}</script>`;
+
+    expect(extractJobs()).toEqual([]);
+  });
+
   it("extracts a semantic job card but ignores unrelated links", () => {
     document.body.innerHTML = `
       <ul><li><h3>AI Engineering Intern</h3><a aria-label="AI Engineering Intern" href="/jobs/77">View job</a><p>Company: Future Systems<br>Location: Hong Kong<br>Skills: Python, PyTorch<br>Internship Position</p></li></ul>

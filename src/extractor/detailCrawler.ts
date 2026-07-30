@@ -1,5 +1,6 @@
 import type { JobPosting } from "../types";
 import { detectJobCategories } from "../analysis/jobCategories";
+import { isExpiredJob } from "../analysis/jobFreshness";
 
 const BOARD_ORIGIN = "https://jobboard-sao.polyu.edu.hk";
 const MAX_DETAIL_HTML = 1_500_000;
@@ -11,6 +12,7 @@ export interface JobDetailCrawlResult {
   jobs: JobPosting[];
   verifiedIds: string[];
   failedIds: string[];
+  expiredIds: string[];
 }
 
 function jobPostId(value: string): string | null {
@@ -260,9 +262,16 @@ export async function crawlJobDetails(
     }
   }
   await Promise.all(Array.from({ length: Math.min(3, jobs.length) }, () => worker()));
+  const expiredIds = results.filter((job) => isExpiredJob(job)).map((job) => job.id);
+  const expiredIdSet = new Set(expiredIds);
   return {
-    jobs: results,
-    verifiedIds: results.filter((job) => job.detailCrawlStatus === "verified").map((job) => job.id),
-    failedIds: results.filter((job) => job.detailCrawlStatus !== "verified").map((job) => job.id),
+    jobs: results.filter((job) => !expiredIdSet.has(job.id)),
+    verifiedIds: results
+      .filter((job) => job.detailCrawlStatus === "verified" && !expiredIdSet.has(job.id))
+      .map((job) => job.id),
+    failedIds: results
+      .filter((job) => job.detailCrawlStatus !== "verified" && !expiredIdSet.has(job.id))
+      .map((job) => job.id),
+    expiredIds,
   };
 }

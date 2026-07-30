@@ -1,6 +1,6 @@
 # Privacy Policy
 
-Last updated: July 23, 2026
+Last updated: July 30, 2026
 
 PolyU Job Intelligence Assistant is an independent, unofficial, local-first Chrome extension. It is not affiliated with or endorsed by The Hong Kong Polytechnic University. This policy explains what data the extension handles, why it is needed, where it is stored, and when it may leave the user's device.
 
@@ -8,12 +8,13 @@ PolyU Job Intelligence Assistant is an independent, unofficial, local-first Chro
 
 The extension may handle the following data solely to provide job matching, ranking, search, and optional AI-assisted analysis:
 
-- Student profile and CV-derived information, including name, email address, phone number, education, experience, skills, interests, preferred work locations, and availability.
+- Matching-related student profile and CV-derived information, including education, internship experience, skills, projects, certifications, languages, interests, preferred work locations, and availability. The structured student profile does not contain a name, personal summary, email address, or phone number.
 - User-supplied AI provider settings and API keys.
 - Content and URLs from authenticated pages on `https://jobboard-sao.polyu.edu.hk/`, including job titles, descriptions, companies, locations, dates, requirements, and numeric job identifiers.
 - Natural-language job-search queries entered by the user.
-- Company names, rough job locations, public-source summaries, and source links used for optional company research.
-- Extension preferences, selected job types, ranking settings, draggable-widget position, consent state, and locally cached company-research results.
+- Company names, rough job locations, source-verified official website links, website identity reasons and confidence, public-source summaries, and source links used for optional company research.
+- Extension preferences, selected job types, ranking settings, draggable-widget position, consent state, optional manually entered latitude/longitude used only for local sunrise/sunset theme calculation, and locally cached company-research results.
+- Optional Job Watch data, including user-saved PolyU search URLs, task names, account aliases used only as local labels, daily or weekly schedules, run status, deduplicated job-result snapshots, user-assigned application status, and local notes.
 
 The extension does not request Chrome history, cookies, or password permissions. It does not read, separately store, or transmit PolyU passwords or the values of PolyU SSO cookies. Browser-managed authentication is used only to request the PolyU Job Board pages that the signed-in user has chosen to analyze.
 
@@ -21,20 +22,22 @@ The extension does not request Chrome history, cookies, or password permissions.
 
 Basic CV extraction, local matching, scoring, ranking, filtering, and fallback keyword search run on the user's device without contacting an AI provider.
 
-The original CV file and raw CV text are not saved to persistent storage. Confirmed structured profile data, preferences, provider configuration, API keys, consent state, and cache data are stored in `chrome.storage.local`. The optional encrypted vault protects the student profile and provider credentials with AES-256-GCM; its passphrase is not stored and cannot be recovered by the developer.
+The original CV file and raw CV text are not saved to persistent storage. Before optional AI CV extraction, the extension locally removes detected name headers, email addresses, phone numbers, and personal-summary sections. Confirmed matching-related profile data, preferences, provider configuration, API keys, consent state, cache data, Job Watch tasks, and Job Watch results are stored in `chrome.storage.local`. If the user selects the sunrise/sunset appearance mode, manually entered latitude and longitude are stored as preferences and processed only on the device. The extension does not request the browser geolocation permission or transmit those theme coordinates. Legacy stored profile records are migrated the next time they are read (or the encrypted vault is unlocked): name, personal-summary, email, and phone fields are deleted, while legacy experience entries are moved into the internship-experience field. Job Watch keeps at most 2,000 recent deduplicated result records to reduce the risk of exhausting extension storage. The optional encrypted vault protects the student profile and provider credentials with AES-256-GCM; its passphrase is not stored and cannot be recovered by the developer.
 
-The active vault key is kept in `chrome.storage.session` for the browser session and is restricted to trusted extension contexts. Company-research results contain public-source summaries and links only. Grounded results expire after 30 days and inconclusive results expire after 24 hours.
+The active vault key is kept in `chrome.storage.session` for the browser session and is restricted to trusted extension contexts. Company-research results contain public-source summaries, links, and website-identity findings only. Verified official website identities expire after 90 days. Grounded credibility results expire after 30 days, while inconclusive website or credibility results expire after 24 hours.
 
-Users can edit or delete stored information in the extension settings, clear the extension's site data through Chrome, or uninstall the extension.
+When the user enables Job Watch, Chrome alarms may create a non-active PolyU Job Board tab at the saved daily or weekly time. The extension uses the existing browser-managed PolyU session, reads visible job-result content, applies local title filtering, verifies shortlisted authenticated job details, and—only while the current versioned job-data notice remains accepted—sends each verified shortlisted job to the selected AI provider for scoring. If company research is enabled, the company name and rough location may also be sent to the provider's grounded web-search feature. The extension then updates the local list, closes the background tab, and displays a Chrome notification. Chrome must be running; sleeping or powered-off devices are not awakened. If consent, sign-in, verification, reliable extraction, or AI scoring is unavailable, the run stops or is marked as needing attention instead of reporting false success.
+
+Users can edit or delete stored information in the extension settings, download Job Watch results as CSV, JSON, or Markdown, clear the extension's site data through Chrome, or uninstall the extension.
 
 ## Optional third-party AI transfers
 
 The extension has no developer-operated backend. Data leaves the device only when the user configures a supported provider and deliberately uses an optional AI feature:
 
-- **AI CV extraction:** After the user clicks the AI extraction button, readable CV text is sent to the selected provider to propose structured profile fields. The user must review the result before saving it.
-- **Per-job AI analysis:** After the user accepts the versioned authenticated-job-data notice and starts analysis, one retained job is sent per request. The request contains the extracted job-page text and matching-related profile fields. It omits the student's name, email address, and phone number.
+- **AI CV extraction:** After the user clicks the AI extraction button, locally sanitized CV text is sent to the selected provider to propose matching-related structured fields such as education, skills, and internship experience. Detected name headers, contact details, and personal-summary sections are removed first. The user must review the result before saving it.
+- **Per-job AI analysis:** After the user accepts the versioned authenticated-job-data notice, one retained job is sent per request when the user starts analysis manually or an enabled scheduled Job Watch runs. The request contains the extracted job-page text and matching-related profile fields only; the student profile has no name, personal summary, email, or phone field.
 - **Natural-language search:** The query is sent only after the user clicks the search action. If AI is unavailable, the extension uses local keyword matching.
-- **Company research:** When enabled, a unique company name and rough job location are sent to the selected provider's grounded web-search feature. Returned public-source summaries and links may be cached locally.
+- **Company research:** When enabled, a unique company name and rough job location are sent to the selected provider's grounded web-search feature. The first request prioritizes independent evidence. If evidence is insufficient and no recent website-identity cache exists, a second grounded request searches for and verifies a possible official website using matching name, location/address, business activity, and contact-domain signals. An official website alone is treated as self-published identity evidence, not independent proof of credibility. Ambiguous identities remain neutral. Returned public-source summaries, links, website-identity reasons, and confidence may be cached locally.
 
 The supported third-party providers are DeepSeek, OpenAI, and Google Gemini. The user's API key is sent only to the selected provider over HTTPS as authentication for the user's own request. The provider's privacy, security, billing, and retention terms apply. Live-search and AI results may be incomplete or inaccurate, and users should verify original job pages and cited sources.
 
@@ -49,6 +52,7 @@ The extension does not:
 - Sell user data or transfer it for advertising, profiling, lending, or creditworthiness decisions.
 - Build a general browsing-history record or monitor activity outside the PolyU Job Board.
 - Automatically submit job applications or send email.
+- Store PolyU passwords, copy PolyU authentication cookies, bypass verification challenges, or evade website anti-automation controls.
 - Download or execute remote JavaScript or WebAssembly.
 
 All executable code is included in the extension package. Responses from websites and AI providers are treated as data and are never evaluated as code.
@@ -61,6 +65,10 @@ Information obtained through Chrome extension permissions is used only to provid
 
 Material changes to these practices will be disclosed in the extension and reflected in this policy before the changed data handling occurs.
 
-For privacy questions, contact the maintainer through the repository at:
+For privacy questions or bug reports, email the maintainer at:
 
-https://github.com/Yutok2007/PolyU-Job-Assistant
+[chenyutian423@gmail.com](mailto:chenyutian423@gmail.com)
+
+The project repository is:
+
+https://github.com/yutok0423gh/PolyU-Job-Assistant

@@ -5,6 +5,7 @@ import { describe, expect, it } from "vitest";
 interface ExtensionManifest {
   manifest_version: number;
   version: string;
+  icons: Record<string, string>;
   permissions: string[];
   host_permissions: string[];
   content_scripts: Array<{ matches: string[]; js: string[]; run_at: string }>;
@@ -17,7 +18,7 @@ const manifest = JSON.parse(
 describe("authenticated Job Board manifest access", () => {
   it("injects the assistant on every HTTPS Job Board route after login", () => {
     expect(manifest.manifest_version).toBe(3);
-    expect(manifest.version).toBe("0.7.1");
+    expect(manifest.version).toBe("1.0.0");
     expect(manifest.host_permissions).toContain("https://jobboard-sao.polyu.edu.hk/*");
     expect(manifest.content_scripts).toContainEqual({
       matches: ["https://jobboard-sao.polyu.edu.hk/*"],
@@ -29,5 +30,18 @@ describe("authenticated Job Board manifest access", () => {
   it("has the active-tab permission used by the connection health check", () => {
     expect(manifest.permissions).toContain("activeTab");
     expect(manifest.permissions).toContain("scripting");
+  });
+
+  it("declares only the scheduler permissions required by Job Watch", () => {
+    expect(manifest.permissions).toContain("alarms");
+    expect(manifest.permissions).toContain("notifications");
+    expect(manifest.permissions).not.toContain("cookies");
+    expect(manifest.permissions).not.toContain("history");
+    expect(manifest.permissions).not.toContain("geolocation");
+  });
+
+  it("packages the required Chrome Web Store icon", () => {
+    expect(manifest.icons["128"]).toBe("icons/icon128.png");
+    expect(readFileSync(resolve(process.cwd(), "public/icons/icon128.png")).length).toBeGreaterThan(0);
   });
 });

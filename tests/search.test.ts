@@ -4,7 +4,7 @@ import type { RankedJob } from "../src/types";
 
 function ranked(id: string, title: string, description: string): RankedJob {
   return {
-    id, title, description, company: "Company", requiredSkills: [], preferredMajors: [], location: "Hong Kong", internshipPeriod: "", categories: ["internship"], url: `https://jobboard-sao.polyu.edu.hk/jobs/${id}`, source: "semantic-dom", rank: 1, matchScore: 70, technicalMatchScore: 70, recommendation: "Recommended", reasons: [], breakdown: { major: 70, skills: 70, interests: 70, location: 70, period: 70 },
+    id, title, description, company: "Company", requiredSkills: [], preferredMajors: [], location: "Hong Kong", internshipPeriod: "", categories: ["internship"], url: `https://jobboard-sao.polyu.edu.hk/jobs/${id}`, source: "semantic-dom", rank: 1, matchScore: 70, rankingScore: 70, technicalMatchScore: 70, recommendation: "Recommended", reasons: [], breakdown: { major: 70, skills: 70, interests: 70, location: 70, period: 70 },
   };
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { calculateWeightedScore, rankJobs, SCORE_WEIGHTS, scoreJob } from "../src/analysis/scoring";
+import { calculateRankingScore, calculateWeightedScore, companyRankingAdjustment, rankJobs, SCORE_WEIGHTS, scoreJob } from "../src/analysis/scoring";
 import { DEFAULT_PROFILE, type JobPosting, type StudentProfile } from "../src/types";
 
 const profile: StudentProfile = {
@@ -43,6 +43,15 @@ describe("job scoring", () => {
     expect(SCORE_WEIGHTS).toEqual({ major: 0.4, skills: 0.3, interests: 0.15, location: 0.05, period: 0.1 });
     expect(calculateWeightedScore({ major: 80, skills: 70, interests: 60, location: 100, period: 50 })).toBe(72);
     expect(calculateWeightedScore({ major: 100, skills: 0, interests: 100, location: 100, period: 0 })).toBe(60);
+  });
+
+  it("keeps company credibility separate and confidence-limits its ranking effect", () => {
+    expect(companyRankingAdjustment(undefined, 100)).toBe(0);
+    expect(companyRankingAdjustment(100, 100)).toBe(10);
+    expect(companyRankingAdjustment(0, 100)).toBe(-10);
+    expect(companyRankingAdjustment(100, 30)).toBe(3);
+    expect(calculateRankingScore(72, 100, 100)).toBe(82);
+    expect(calculateRankingScore(72, undefined, 0)).toBe(72);
   });
 
   it("ranks higher matches before irrelevant jobs", () => {

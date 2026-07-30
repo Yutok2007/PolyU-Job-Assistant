@@ -1,8 +1,12 @@
 import { useEffect, useState } from "react";
+import { BrandIcon } from "../components/BrandIcon";
 import { createTranslator } from "../i18n";
 import { isPolyUJobBoardUrl, isPolyUSignInUrl } from "../boardAccess";
 import { getPreferences, getPublicState, savePreferences } from "../storage";
 import { DEFAULT_PREFERENCES, DEFAULT_PROFILE, type Language, type Preferences, type StudentProfile } from "../types";
+import { useResolvedAppearance } from "../useResolvedAppearance";
+import { createJobWatchTranslator } from "../jobWatch/i18n";
+import { getJobWatchResults, getJobWatchTasks, JOB_WATCH_STORAGE_KEYS } from "../jobWatch/storage";
 
 type ConnectionState = "checking" | "connected" | "login" | "outside" | "blocked";
 
@@ -26,7 +30,9 @@ export function App(): React.JSX.Element {
   const [detectedJobs, setDetectedJobs] = useState(0);
   const [diagnostic, setDiagnostic] = useState("");
   const [vaultLocked, setVaultLocked] = useState(false);
+  const [watchSummary, setWatchSummary] = useState({ active: 0, newJobs: 0 });
   const extensionVersion = chrome.runtime.getManifest().version;
+  const resolvedAppearance = useResolvedAppearance(preferences);
 
   useEffect(() => {
     void getPreferences().then(setPreferences);
@@ -34,13 +40,29 @@ export function App(): React.JSX.Element {
       .then((state) => { setProfile(state.profile); setPreferences(state.preferences); setVaultLocked(false); })
       .catch(() => setVaultLocked(true));
     void checkConnection();
+    const loadWatchSummary = async (): Promise<void> => {
+      const [tasks, results] = await Promise.all([getJobWatchTasks(), getJobWatchResults()]);
+      setWatchSummary({
+        active: tasks.filter((task) => !task.paused).length,
+        newJobs: results.filter((result) => result.status === "new").length,
+      });
+    };
+    void loadWatchSummary();
+    const storageListener = (changes: Record<string, chrome.storage.StorageChange>, areaName: string): void => {
+      if (areaName === "local" && JOB_WATCH_STORAGE_KEYS.some((key) => changes[key])) void loadWatchSummary();
+    };
+    chrome.storage.onChanged.addListener(storageListener);
+    return () => chrome.storage.onChanged.removeListener(storageListener);
   }, []);
   useEffect(() => {
     document.documentElement.lang = preferences.language;
+    document.documentElement.dataset.theme = resolvedAppearance;
+    document.documentElement.style.colorScheme = resolvedAppearance;
     document.title = createTranslator(preferences.language)("extensionName");
-  }, [preferences.language]);
+  }, [preferences.language, resolvedAppearance]);
   const ready = Boolean(profile.major && (profile.skills.length || profile.interestedFields.length));
   const t = createTranslator(preferences.language);
+  const watchT = createJobWatchTranslator(preferences.language);
 
   async function toggle(): Promise<void> {
     const next = { ...preferences, filteringEnabled: !preferences.filteringEnabled };
@@ -135,7 +157,7 @@ export function App(): React.JSX.Element {
 
   return (
     <>
-      <header className="header"><div className="header-row"><div className="brand"><span className="mark">P</span><div><h1 className="title">{t("extensionName")}</h1><p className="subtitle">{t("popupSubtitle")}</p></div></div><div className="popup-tools"><select className="popup-language" value={preferences.language} aria-label={t("language")} onChange={(event) => void changeLanguage(event.target.value as Language)}><option value="en">EN</option><option value="zh-CN">简</option><option value="zh-TW">繁</option></select><span className="version">v{extensionVersion}</span></div></div></header>
+      <header className="header"><div className="header-row"><div className="brand"><BrandIcon className="mark" /><div><h1 className="title">{t("extensionName")}</h1><p className="subtitle">{t("popupSubtitle")}</p></div></div><div className="popup-tools"><select className="popup-language" value={preferences.language} aria-label={t("language")} onChange={(event) => void changeLanguage(event.target.value as Language)}><option value="en">EN</option><option value="zh-CN">简</option><option value="zh-TW">繁</option></select><span className="version">v{extensionVersion}</span></div></div></header>
       <main className="body">
         <section className="card">
           <div className={`connection connection-${connection}`}>
@@ -152,6 +174,12 @@ export function App(): React.JSX.Element {
           <label className="toggle-row"><span><span className="toggle-label">{t("hideLowJobs")}</span><span className="status-text">{t("threshold", { threshold: preferences.hideThreshold })}</span></span><input type="checkbox" checked={preferences.filteringEnabled} onChange={() => void toggle()} /></label>
           <div className="actions"><button className="button" type="button" onClick={() => chrome.tabs.create({ url: "https://jobboard-sao.polyu.edu.hk/" })}>{t("openJobBoard")}</button><button className="button secondary" type="button" onClick={() => chrome.runtime.openOptionsPage()}>{t("profileAiSettings")}</button></div>
         </section>
+        <button className="watch-summary" type="button" onClick={() => chrome.tabs.create({ url: chrome.runtime.getURL("options.html#advanced") })}>
+          <span className="watch-summary-mark">⌁</span>
+          <span className="watch-summary-copy"><strong>{watchT("nav")}</strong><small>{watchSummary.active} · {watchT("activeWatches")}</small></span>
+          <span className="watch-summary-count">{watchSummary.newJobs}<small>{watchT("newJobs")}</small></span>
+          <span className="watch-summary-arrow">→</span>
+        </button>
         <p className="privacy">{t("popupPrivacy")}</p>
       </main>
     </>

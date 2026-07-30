@@ -1,4 +1,5 @@
 import type { JobPosting } from "../types";
+import { isExpiredJob } from "../analysis/jobFreshness";
 import { boardAccessStatus } from "../boardAccess";
 import { detectJobCategories } from "../analysis/jobCategories";
 
@@ -271,7 +272,7 @@ export function extractJobs(root: Document = document): JobPosting[] {
     const key = keyFor(job);
     if (!deduped.has(key)) deduped.set(key, job);
   });
-  return [...deduped.values()];
+  return [...deduped.values()].filter((job) => !isExpiredJob(job));
 }
 
 export function applyJobVisibility(hiddenIds: Set<string>): void {

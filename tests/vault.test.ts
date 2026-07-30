@@ -83,4 +83,28 @@ describe("encrypted local vault", () => {
     await expect(unlockVault(passphrase)).resolves.toEqual(payload);
     expect(await getVaultStatus()).toEqual({ exists: true, unlocked: true });
   });
+
+  it("never writes legacy direct personal fields into a new encrypted vault", async () => {
+    const legacyProfile = {
+      ...DEFAULT_PROFILE,
+      fullName: "Private Name",
+      email: "private@example.com",
+      phone: "12345678",
+      summary: "Private summary",
+      graduationYear: "2030",
+      experience: ["Engineering intern"],
+    };
+    await createVault("a different secure passphrase", {
+      profile: legacyProfile,
+      providers: DEFAULT_PROVIDER_SETTINGS,
+    });
+
+    const profile = (await readVaultPayload())?.profile;
+    expect(profile).not.toHaveProperty("fullName");
+    expect(profile).not.toHaveProperty("email");
+    expect(profile).not.toHaveProperty("phone");
+    expect(profile).not.toHaveProperty("summary");
+    expect(profile).not.toHaveProperty("graduationYear");
+    expect(profile?.internshipExperiences).toEqual(["Engineering intern"]);
+  });
 });

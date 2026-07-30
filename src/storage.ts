@@ -8,7 +8,9 @@ import {
   type WidgetPosition,
 } from "./types";
 import { getVaultStatus, readVaultPayload, writeVaultPayload } from "./vault";
-import { normalizeCollectionLimit } from "./preferences";
+import { normalizeCollectionLimit, normalizeDetailAnalysisLimit } from "./preferences";
+import { profileNeedsPrivacyMigration, sanitizeStudentProfile } from "./profilePrivacy";
+import { normalizeAppearance } from "./appearance";
 
 export interface StoredState {
   profile: StudentProfile;
@@ -16,18 +18,35 @@ export interface StoredState {
   providers: ProviderSettings;
 }
 
+function mergePreferences(value?: Partial<Preferences>): Preferences {
+  const legacyCollectionLimit = normalizeCollectionLimit(value?.collectionLimit);
+  const collectionLimit = value?.detailAnalysisLimit === undefined
+    ? Math.max(100, legacyCollectionLimit)
+    : legacyCollectionLimit;
+  return {
+    ...DEFAULT_PREFERENCES,
+    ...value,
+    appearance: normalizeAppearance(value?.appearance),
+    solarLatitude: typeof value?.solarLatitude === "string" ? value.solarLatitude : "",
+    solarLongitude: typeof value?.solarLongitude === "string" ? value.solarLongitude : "",
+    collectionLimit,
+    detailAnalysisLimit: normalizeDetailAnalysisLimit(value?.detailAnalysisLimit, collectionLimit),
+  };
+}
+
 export async function getStoredState(): Promise<StoredState> {
   const [stored, vaulted] = await Promise.all([
     chrome.storage.local.get(["profile", "preferences", "providers"]),
     readVaultPayload(),
   ]);
+  const rawProfile = vaulted?.profile || stored.profile;
+  const profile = sanitizeStudentProfile(rawProfile);
+  if (!vaulted && profileNeedsPrivacyMigration(rawProfile)) {
+    await chrome.storage.local.set({ profile });
+  }
   return {
-    profile: { ...DEFAULT_PROFILE, ...((vaulted?.profile || stored.profile) as Partial<StudentProfile> | undefined) },
-    preferences: {
-      ...DEFAULT_PREFERENCES,
-      ...(stored.preferences as Partial<Preferences> | undefined),
-      collectionLimit: normalizeCollectionLimit((stored.preferences as Partial<Preferences> | undefined)?.collectionLimit),
-    },
+    profile,
+    preferences: mergePreferences(stored.preferences as Partial<Preferences> | undefined),
     providers: mergeProviders(vaulted?.providers || (stored.providers as Partial<ProviderSettings> | undefined)),
   };
 }
@@ -39,8 +58,7 @@ export async function getPublicState(): Promise<Omit<StoredState, "providers">> 
 
 export async function getPreferences(): Promise<Preferences> {
   const stored = await chrome.storage.local.get("preferences");
-  const preferences = stored.preferences as Partial<Preferences> | undefined;
-  return { ...DEFAULT_PREFERENCES, ...preferences, collectionLimit: normalizeCollectionLimit(preferences?.collectionLimit) };
+  return mergePreferences(stored.preferences as Partial<Preferences> | undefined);
 }
 
 export async function getWidgetPosition(): Promise<WidgetPosition | null> {
@@ -66,14 +84,15 @@ function mergeProviders(value?: Partial<ProviderSettings>): ProviderSettings {
 }
 
 export async function saveProfile(profile: StudentProfile): Promise<void> {
+  const sanitizedProfile = sanitizeStudentProfile(profile);
   const status = await getVaultStatus();
   if (!status.exists) {
-    await chrome.storage.local.set({ profile });
+    await chrome.storage.local.set({ profile: sanitizedProfile });
     return;
   }
   const payload = await readVaultPayload();
   if (!payload) throw new Error("Encrypted vault data is missing.");
-  await writeVaultPayload({ ...payload, profile });
+  await writeVaultPayload({ ...payload, profile: sanitizedProfile });
 }
 
 export async function savePreferences(preferences: Preferences): Promise<void> {
@@ -92,10 +111,11 @@ export async function saveProviders(providers: ProviderSettings): Promise<void> 
 }
 
 export async function saveSensitiveState(profile: StudentProfile, providers: ProviderSettings): Promise<void> {
+  const sanitizedProfile = sanitizeStudentProfile(profile);
   const status = await getVaultStatus();
   if (status.exists) {
-    await writeVaultPayload({ profile, providers });
+    await writeVaultPayload({ profile: sanitizedProfile, providers });
   } else {
-    await chrome.storage.local.set({ profile, providers });
+    await chrome.storage.local.set({ profile: sanitizedProfile, providers });
   }
 }

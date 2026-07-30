@@ -14,6 +14,19 @@ export const SCORE_WEIGHTS: Record<keyof ScoreBreakdown, number> = {
   period: 0.1,
 };
 
+export const MAX_COMPANY_RANKING_ADJUSTMENT = 10;
+
+export function companyRankingAdjustment(score?: number, confidence = 0): number {
+  if (score === undefined || !Number.isFinite(score) || !Number.isFinite(confidence)) return 0;
+  const boundedScore = Math.max(0, Math.min(100, score));
+  const boundedConfidence = Math.max(0, Math.min(100, confidence));
+  return Math.round(((boundedScore - 50) / 50) * MAX_COMPANY_RANKING_ADJUSTMENT * (boundedConfidence / 100));
+}
+
+export function calculateRankingScore(matchScore: number, companyScore?: number, companyConfidence = 0): number {
+  return Math.max(0, Math.min(100, Math.round(matchScore + companyRankingAdjustment(companyScore, companyConfidence))));
+}
+
 const MONTHS = [
   "january", "february", "march", "april", "may", "june",
   "july", "august", "september", "october", "november", "december",
@@ -113,7 +126,7 @@ function buildReasons(job: JobPosting, profile: StudentProfile, scores: ScoreBre
 
 export function scoreJob(job: JobPosting, profile: StudentProfile): RankedJob {
   const target = completeText(job);
-  const interests = [...profile.interestedFields, ...profile.careerInterests];
+  const interests = [...profile.interestedFields, ...profile.careerInterests, ...profile.internshipExperiences];
   const breakdown: ScoreBreakdown = {
     major: majorScore(profile, target),
     skills: phraseCoverage(profile.skills, target),
@@ -127,6 +140,7 @@ export function scoreJob(job: JobPosting, profile: StudentProfile): RankedJob {
     ...job,
     rank: 0,
     matchScore,
+    rankingScore: matchScore,
     technicalMatchScore,
     recommendation: recommendationFor(matchScore),
     reasons: buildReasons(job, profile, breakdown),
@@ -137,6 +151,6 @@ export function scoreJob(job: JobPosting, profile: StudentProfile): RankedJob {
 export function rankJobs(jobs: JobPosting[], profile: StudentProfile): RankedJob[] {
   return jobs
     .map((job) => scoreJob(job, profile))
-    .sort((a, b) => b.matchScore - a.matchScore || a.title.localeCompare(b.title))
+    .sort((a, b) => b.rankingScore - a.rankingScore || b.matchScore - a.matchScore || a.title.localeCompare(b.title))
     .map((job, index) => ({ ...job, rank: index + 1 }));
 }

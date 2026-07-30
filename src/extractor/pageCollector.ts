@@ -2,6 +2,7 @@ import type { JobCategory, JobPosting } from "../types";
 import { normalizeCollectionLimit } from "../preferences";
 import { extractJobs } from "./index";
 
+const DEFAULT_INITIAL_LOAD_TIMEOUT = 10_000;
 const DEFAULT_PAGE_CHANGE_TIMEOUT = 8_000;
 const DEFAULT_POLL_INTERVAL = 120;
 
@@ -16,13 +17,17 @@ export interface CollectionResult extends CollectionProgress {
   jobs: JobPosting[];
   excludedIds: string[];
   reachedTarget: boolean;
+  complete: boolean;
+  stopReason: "target" | "no-next" | "page-unchanged" | "no-jobs" | "loop-detected";
 }
 
 export interface CollectionOptions {
   root?: Document;
   initialJobs?: JobPosting[];
   allowedCategories?: JobCategory[];
+  filterJob?: (job: JobPosting) => boolean;
   onProgress?: (progress: CollectionProgress) => void;
+  initialLoadTimeoutMs?: number;
   pageChangeTimeoutMs?: number;
   pollIntervalMs?: number;
 }
@@ -75,10 +80,14 @@ function mergeJobs(
   target: Map<string, JobPosting>,
   jobs: JobPosting[],
   allowedCategories: JobCategory[],
+  filterJob: ((job: JobPosting) => boolean) | undefined,
   excludedIds: Set<string>,
 ): void {
   jobs.forEach((job) => {
-    if (allowedCategories.length && !job.categories.some((category) => allowedCategories.includes(category))) {
+    if (
+      (allowedCategories.length && !job.categories.some((category) => allowedCategories.includes(category)))
+      || (filterJob && !filterJob(job))
+    ) {
       target.delete(job.id);
       excludedIds.add(job.id);
       return;
@@ -91,6 +100,34 @@ function mergeJobs(
 
 function signature(jobs: JobPosting[]): string {
   return jobs.map((job) => job.id).sort().join("|");
+}
+
+async function waitForInitialJobs(
+  root: Document,
+  timeoutMs: number,
+  pollIntervalMs: number,
+): Promise<JobPosting[]> {
+  if (timeoutMs <= 0) return [];
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (jobs: JobPosting[]): void => {
+      if (settled) return;
+      settled = true;
+      window.clearInterval(interval);
+      window.clearTimeout(timeout);
+      observer.disconnect();
+      resolve(jobs);
+    };
+    const check = (): void => {
+      const jobs = extractJobs(root);
+      if (jobs.length) finish(jobs);
+    };
+    const observer = new MutationObserver(check);
+    observer.observe(root.documentElement, { childList: true, subtree: true });
+    const interval = window.setInterval(check, pollIntervalMs);
+    const timeout = window.setTimeout(() => finish([]), timeoutMs);
+    check();
+  });
 }
 
 async function waitForChangedPage(
@@ -126,19 +163,37 @@ export async function collectJobsAcrossPages(limit: number, options: CollectionO
   const collected = new Map<string, JobPosting>();
   const excludedIds = new Set<string>();
   const allowedCategories = [...new Set(options.allowedCategories || [])];
-  mergeJobs(collected, options.initialJobs || [], allowedCategories, excludedIds);
+  mergeJobs(collected, options.initialJobs || [], allowedCategories, options.filterJob, excludedIds);
   let currentJobs = extractJobs(root);
-  mergeJobs(collected, currentJobs, allowedCategories, excludedIds);
+  if (!currentJobs.length) {
+    currentJobs = await waitForInitialJobs(
+      root,
+      options.initialLoadTimeoutMs ?? DEFAULT_INITIAL_LOAD_TIMEOUT,
+      options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL,
+    );
+  }
+  mergeJobs(collected, currentJobs, allowedCategories, options.filterJob, excludedIds);
   let pagesVisited = currentJobs.length ? 1 : 0;
+  let stopReason: CollectionResult["stopReason"] = currentJobs.length ? "no-next" : "no-jobs";
   options.onProgress?.({ collected: Math.min(collected.size, target), excluded: excludedIds.size, target, pagesVisited });
 
   const visitedSignatures = new Set<string>();
   while (collected.size < target && currentJobs.length) {
     const currentSignature = signature(currentJobs);
-    if (!currentSignature || visitedSignatures.has(currentSignature)) break;
+    if (!currentSignature) {
+      stopReason = "no-jobs";
+      break;
+    }
+    if (visitedSignatures.has(currentSignature)) {
+      stopReason = "loop-detected";
+      break;
+    }
     visitedSignatures.add(currentSignature);
     const next = findNextPageControl(root);
-    if (!next) break;
+    if (!next) {
+      stopReason = "no-next";
+      break;
+    }
     next.click();
     const changed = await waitForChangedPage(
       root,
@@ -146,14 +201,18 @@ export async function collectJobsAcrossPages(limit: number, options: CollectionO
       options.pageChangeTimeoutMs ?? DEFAULT_PAGE_CHANGE_TIMEOUT,
       options.pollIntervalMs ?? DEFAULT_POLL_INTERVAL,
     );
-    if (!changed) break;
+    if (!changed) {
+      stopReason = "page-unchanged";
+      break;
+    }
     currentJobs = changed;
     pagesVisited += 1;
-    mergeJobs(collected, currentJobs, allowedCategories, excludedIds);
+    mergeJobs(collected, currentJobs, allowedCategories, options.filterJob, excludedIds);
     options.onProgress?.({ collected: Math.min(collected.size, target), excluded: excludedIds.size, target, pagesVisited });
   }
 
   const jobs = [...collected.values()].slice(0, target);
+  if (jobs.length >= target) stopReason = "target";
   return {
     jobs,
     excluded: excludedIds.size,
@@ -162,5 +221,7 @@ export async function collectJobsAcrossPages(limit: number, options: CollectionO
     target,
     pagesVisited,
     reachedTarget: jobs.length >= target,
+    complete: stopReason === "target" || stopReason === "no-next",
+    stopReason,
   };
 }
