@@ -1288,38 +1288,33 @@ textarea {
   stroke-linejoin: round;
 }
 .polyu-geometry .geometry-primary {
-  stroke: currentColor;
-  stroke-opacity: .44;
+  stroke: #171717;
+  stroke-opacity: .38;
   stroke-width: 3;
 }
 .polyu-geometry .geometry-secondary {
-  stroke: #f4dfe2;
-  stroke-opacity: .44;
-  stroke-width: 1.5;
+  stroke: #d7a0aa;
+  stroke-opacity: .92;
+  stroke-width: 5;
 }
-.geometry-wordmark {
-  opacity: .96;
-}
-.geometry-wordmark-plate {
-  fill: #fff;
-  stroke: #a6192e;
-  stroke-width: 2;
-}
-.geometry-wordmark-name,
-.geometry-wordmark-job {
-  fill: #a6192e;
-  font-family: "Arial Narrow", "Aptos Display", "Helvetica Neue", sans-serif;
-  font-weight: 750;
-  text-rendering: geometricPrecision;
-}
-.geometry-wordmark-name {
-  font-size: 14px;
-  letter-spacing: -.35px;
-}
-.geometry-wordmark-job {
+.polyu-geometry .geometry-shadow {
   fill: #171717;
-  font-size: 10px;
-  letter-spacing: 2.4px;
+  stroke: none;
+  opacity: .94;
+}
+.polyu-geometry .geometry-core {
+  fill: #a6192e;
+  stroke: none;
+}
+.polyu-geometry .geometry-glyph {
+  fill: none;
+  stroke: #fff;
+}
+.polyu-geometry .geometry-glyph-p {
+  stroke-width: 10;
+}
+.polyu-geometry .geometry-glyph-j {
+  stroke-width: 9;
 }
 .hero::after {
   display: none;
@@ -1340,10 +1335,14 @@ textarea {
   stroke-opacity: .3;
 }
 .polyu-geometry.compact .geometry-secondary {
-  stroke-opacity: .28;
+  stroke-opacity: .56;
 }
-.polyu-geometry.compact .geometry-wordmark {
-  opacity: .72;
+.polyu-geometry.compact .geometry-shadow {
+  opacity: .7;
+}
+.polyu-geometry.compact .geometry-core,
+.polyu-geometry.compact .geometry-glyph {
+  opacity: .82;
 }
 .vault-gate-top,
 .vault-gate-card {
@@ -1909,9 +1908,13 @@ textarea {
 .app-shell .watch-result.status-new { border-color: var(--theme-line-strong); }
 
 .app-shell[data-theme="light"] .polyu-geometry .geometry-secondary,
-.vault-gate-page[data-theme="light"] .polyu-geometry .geometry-secondary { stroke: #5f5b56; }
+.vault-gate-page[data-theme="light"] .polyu-geometry .geometry-secondary { stroke: #d7a0aa; }
 .app-shell[data-theme="dark"] .polyu-geometry .geometry-secondary,
-.vault-gate-page[data-theme="dark"] .polyu-geometry .geometry-secondary { stroke: #f4dfe2; }
+.vault-gate-page[data-theme="dark"] .polyu-geometry .geometry-secondary { stroke: #e4a8b3; }
+.app-shell[data-theme="light"] .polyu-geometry .geometry-primary,
+.vault-gate-page[data-theme="light"] .polyu-geometry .geometry-primary { stroke: #171717; }
+.app-shell[data-theme="dark"] .polyu-geometry .geometry-primary,
+.vault-gate-page[data-theme="dark"] .polyu-geometry .geometry-primary { stroke: #f8f3f4; }
 
 .vault-gate-page {
   background: var(--theme-hero);

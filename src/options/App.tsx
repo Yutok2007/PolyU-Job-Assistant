@@ -693,15 +693,12 @@ function PolyUGeometry({ compact = false }: { compact?: boolean }): React.JSX.El
       aria-hidden="true"
       focusable="false"
     >
-      <path className="geometry-primary" d="M96 20 160 84Q166 90 160 96L96 160Q90 166 84 160L20 96Q14 90 20 84L84 20Q90 14 96 20Z" />
-      <path className="geometry-secondary" d="M94 44 136 86Q140 90 136 94L94 136Q90 140 86 136L44 94Q40 90 44 86L86 44Q90 40 94 44Z" />
-      <path className="geometry-primary" d="M14 54H47Q54 54 54 47V14M126 14V47Q126 54 133 54H166M166 126H133Q126 126 126 133V166M54 166V133Q54 126 47 126H14" />
-      <path className="geometry-secondary" d="M54 14 85 45Q90 50 95 45L126 14M166 54 135 85Q130 90 135 95L166 126M126 166 95 135Q90 130 85 135L54 166M14 126 45 95Q50 90 45 85L14 54" />
-      <g className="geometry-wordmark">
-        <path className="geometry-wordmark-plate" d="M94 57 123 86Q127 90 123 94L94 123Q90 127 86 123L57 94Q53 90 57 86L86 57Q90 53 94 57Z" />
-        <text className="geometry-wordmark-name" x="90" y="87" textAnchor="middle">PolyU</text>
-        <text className="geometry-wordmark-job" x="90" y="102" textAnchor="middle">JOB</text>
-      </g>
+      <path className="geometry-secondary" d="M90 18 162 90 90 162 18 90 90 18Z" />
+      <path className="geometry-primary" d="M36 62H58V40M144 62H122V40M144 118H122V140M36 118H58V140" />
+      <path className="geometry-shadow" d="M94 42 142 90 94 138 46 90 94 42Z" />
+      <path className="geometry-core" d="M90 38 142 90 90 142 38 90 90 38Z" />
+      <path className="geometry-glyph geometry-glyph-p" d="M68 117V66H86C104 66 105 91 86 91H68" />
+      <path className="geometry-glyph geometry-glyph-j" d="M103 66H119V105C119 122 98 126 92 112" />
     </svg>
   );
 }
