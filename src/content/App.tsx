@@ -32,6 +32,7 @@ import {
   type Language,
   type OfficialWebsiteStatus,
   type Preferences,
+  type ProgrammeKnowledge,
   type RankedJob,
   type StudentProfile,
   type StructuredSearchFilters,
@@ -51,7 +52,7 @@ interface AiResponse {
 
 interface PublicStateResponse {
   ok: boolean;
-  state?: { profile: StudentProfile; preferences: Preferences };
+  state?: { profile: StudentProfile; preferences: Preferences; programmeKnowledge?: ProgrammeKnowledge };
   preferences?: Preferences;
   code?: "VAULT_LOCKED" | "STATE_ERROR";
 }
@@ -108,6 +109,7 @@ export function App(): React.JSX.Element {
   const [tab, setTab] = useState<Tab>("ranked");
   const [profile, setProfile] = useState<StudentProfile | null>(null);
   const [preferences, setPreferences] = useState<Preferences | null>(null);
+  const [programmeKnowledge, setProgrammeKnowledge] = useState<ProgrammeKnowledge | undefined>();
   const [jobs, setJobs] = useState<RankedJob[]>([]);
   const [query, setQuery] = useState("");
   const [searchResults, setSearchResults] = useState<RankedJob[] | null>(null);
@@ -142,6 +144,7 @@ export function App(): React.JSX.Element {
       setVaultLocked(response.code === "VAULT_LOCKED");
       setProfile(DEFAULT_PROFILE);
       setPreferences(response.preferences || DEFAULT_PREFERENCES);
+      setProgrammeKnowledge(undefined);
       setCategoryExcludedIds([]);
       titleExcludedIds.current.clear();
       setJobs(rankJobs(allExtracted, DEFAULT_PROFILE));
@@ -157,6 +160,9 @@ export function App(): React.JSX.Element {
       interestedFields: [...response.state.profile.interestedFields].sort(),
       careerInterests: [...response.state.profile.careerInterests].sort(),
       targetCategories: [...targetCategories].sort(),
+      programmeKnowledge: response.state.programmeKnowledge
+        ? [response.state.programmeKnowledge.queryKey, response.state.programmeKnowledge.researchedAt]
+        : null,
     });
     const categoriesChanged = storedCategorySignature.current !== nextCategorySignature;
     const prefilterProfileChanged = storedPrefilterProfileSignature.current !== nextPrefilterProfileSignature;
@@ -168,7 +174,8 @@ export function App(): React.JSX.Element {
     setVaultLocked(false);
     setProfile(response.state.profile);
     setPreferences(response.state.preferences);
-    setJobs(rankJobs(extracted, response.state.profile));
+    setProgrammeKnowledge(response.state.programmeKnowledge);
+    setJobs(rankJobs(extracted, response.state.profile, response.state.programmeKnowledge));
     if (categoriesChanged) {
       setCategoryFilters(response.state.profile.targetJobCategories);
       setCategoryExcludedIds(excludedOnPage);
@@ -366,7 +373,7 @@ export function App(): React.JSX.Element {
         },
       });
       const detailLimit = normalizeDetailAnalysisLimit(preferences?.detailAnalysisLimit, collection.target);
-      const prefilter = prefilterJobsByTitle(collection.jobs, profile, detailLimit);
+      const prefilter = prefilterJobsByTitle(collection.jobs, profile, detailLimit, programmeKnowledge);
       titleExcludedIds.current = new Set(prefilter.excluded.map((job) => job.id));
       setCategoryExcludedIds([...new Set([...collection.excludedIds, ...titleExcludedIds.current])]);
       setAnalysisProgress(t("titlePrefilterProgress", {
@@ -380,7 +387,7 @@ export function App(): React.JSX.Element {
       });
       const crawled = crawl.jobs;
       collectedJobs.current = crawled;
-      let ranked = rankJobs(crawled, profile);
+      let ranked = rankJobs(crawled, profile, programmeKnowledge);
       setJobs(ranked);
       setSearchResults(null);
       const verifiedIds = new Set(crawl.verifiedIds);

@@ -5,9 +5,10 @@ import { createAboutTranslator } from "./aboutI18n";
 interface AboutPanelProps {
   language: Language;
   version: string;
+  onOpenWelcome?: () => void;
 }
 
-export function AboutPanel({ language, version }: AboutPanelProps): React.JSX.Element {
+export function AboutPanel({ language, version, onOpenWelcome = () => undefined }: AboutPanelProps): React.JSX.Element {
   const t = createAboutTranslator(language);
   const principles = [
     ["LOCAL", t("localTitle"), t("localBody")],
@@ -105,6 +106,11 @@ export function AboutPanel({ language, version }: AboutPanelProps): React.JSX.El
           <p>{t("supportBody")}</p>
         </div>
         <div className="about-support-actions">
+          <button className="about-support-link about-support-button" type="button" onClick={onOpenWelcome}>
+            <span aria-hidden="true">?</span>
+            <strong>{t("supportGuide")}</strong>
+            <small>{t("supportGuideHint")}</small>
+          </button>
           <a
             className="about-support-link primary"
             href="mailto:chenyutian423@gmail.com?subject=PolyU%20Job%20Assistant%20feedback"

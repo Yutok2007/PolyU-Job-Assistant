@@ -23,7 +23,10 @@ export function sanitizeStudentProfile(value: unknown): StudentProfile {
   return {
     ...DEFAULT_PROFILE,
     degree: stringValue(source.degree, 200),
+    faculty: stringValue(source.faculty, 200),
     major: stringValue(source.major, 200),
+    programmeCode: stringValue(source.programmeCode, 100),
+    programmeAcademicYear: stringValue(source.programmeAcademicYear, 80),
     department: stringValue(source.department, 200),
     yearOfStudy: stringValue(source.yearOfStudy, 100),
     skills: stringList(source.skills),
@@ -60,19 +63,45 @@ const PERSONAL_LABEL = /^\s*(?:full\s*name|name|email|e-mail|phone|mobile|teleph
 const PERSONAL_SECTION = /^\s*(?:profile|personal\s+profile|summary|personal\s+summary|professional\s+summary|objective|personal\s+statement|個人簡介|个人简介|自我介紹|自我介绍)\s*[:：]?\s*$/i;
 const SECTION_HEADING = /^\s*(?:education|academic|experience|employment|work\s+experience|internship(?:s|\s+experience)?|projects?|skills?|technical\s+skills|certifications?|awards?|languages?|interests?|教育|學歷|学历|工作經歷|工作经历|實習經歷|实习经历|項目|项目|技能|證書|证书|語言|语言|興趣|兴趣)\s*[:：]?\s*$/i;
 
+function restoreFlattenedCvStructure(rawText: string): string {
+  const normalized = rawText.replace(/\r\n?/g, "\n").trim();
+  const contentLines = normalized.split("\n").filter((line) => line.trim());
+  const hasInlineCvMarkers = /(?:^|\s)(?:name|full\s*name|姓名|profile|education|degree|major|學位|学位|专业|專業)\s*[:：]?\s+.+\s+(?:education|degree|major|skills?|學位|学位|专业|專業|技能)\s*[:：]?/i.test(normalized);
+  if (contentLines.length > 2 || (!hasInlineCvMarkers && normalized.length < 240)) return normalized;
+
+  let value = normalized
+    .replace(/(?:^|\s)(?:full\s*name|name|姓名)\s*[:：]\s*[\s\S]*?(?=\s+(?:email|e-mail|phone|mobile|telephone|profile|personal\s+profile|summary|education|academic\s+background)\s*[:：]?)/gi, " ")
+    .replace(/(?:^|\s)(?:email|e-mail|電郵|电子邮箱|電子郵件)\s*[:：]\s*[\s\S]*?(?=\s+(?:phone|mobile|telephone|profile|personal\s+profile|summary|education|academic\s+background)\s*[:：]?)/gi, " ")
+    .replace(/(?:^|\s)(?:phone|mobile|telephone|電話|电话号码)\s*[:：]\s*[\s\S]*?(?=\s+(?:profile|personal\s+profile|summary|education|academic\s+background)\s*[:：]?)/gi, " ")
+    .replace(/(?:^|\s)(?:profile|personal\s+profile|summary|personal\s+summary|professional\s+summary|objective|personal\s+statement|個人簡介|个人简介)\s*[:：]?\s*[\s\S]*?(?=\s+(?:education|academic\s+background|學歷|学历|教育)\s*[:：]?)/gi, " ");
+
+  const englishSectionMarker = /\s+(?=(?:EDUCATION|ACADEMIC BACKGROUND|SKILLS?|TECHNICAL SKILLS|INTERNSHIP EXPERIENCE|PROJECTS?|LANGUAGES?|INTERESTS?)\b)/g;
+  const englishSectionContentBreak = /\b(EDUCATION|ACADEMIC BACKGROUND|SKILLS?|TECHNICAL SKILLS|INTERNSHIP EXPERIENCE|PROJECTS?|LANGUAGES?|INTERESTS?)\s+(?=\S)/g;
+  const labelledMarker = /\s+(?=(?:degree|qualification|major|programme\s+code|program\s+code|academic\s+year|department|faculty|school|year\s+of\s+study|學位|学位|主修|专业|專業|課程代碼|课程代码|學年|学年|学系|學系)\s*[:：])/gi;
+  const chineseSectionMarker = /\s+(?=(?:教育|技能|實習經歷|实习经历|項目|项目|語言|语言|興趣|兴趣)(?:\s|$))/g;
+  value = value
+    .replace(englishSectionMarker, "\n")
+    .replace(englishSectionContentBreak, "$1\n")
+    .replace(labelledMarker, "\n")
+    .replace(chineseSectionMarker, "\n");
+  return value.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
+}
+
 function isProbableHeaderName(line: string): boolean {
   const cleaned = line.trim();
   if (!cleaned || cleaned.length > 60 || /\d|@|https?:|linkedin|github/i.test(cleaned)) return false;
   if (SECTION_HEADING.test(cleaned) || PERSONAL_SECTION.test(cleaned)) return false;
-  if (/\b(?:bachelor|master|university|college|engineer|student|curriculum|resume|cv)\b/i.test(cleaned)) return false;
+  if (/\b(?:bachelor|master|university|college|department|faculty|school|division|programme|program|major|engineer|engineering|student|curriculum|resume|cv)\b/i.test(cleaned)) return false;
+  if (/(?:学系|學系|学院|學院|学部|學部)\s*$/u.test(cleaned)) return false;
   const tokens = cleaned.split(/\s+/);
   return tokens.length >= 1 && tokens.length <= 5;
 }
 
 export function sanitizeCvTextForMatching(rawText: string): string {
-  const originalLines = rawText.replace(/\r\n?/g, "\n").split("\n");
-  const emailValues = rawText.match(CONTACT_EMAIL) || [];
-  const phoneValues = rawText.match(CONTACT_PHONE) || [];
+  const structuredText = restoreFlattenedCvStructure(rawText);
+  const originalLines = structuredText.split("\n");
+  const emailValues = structuredText.match(CONTACT_EMAIL) || [];
+  const phoneValues = structuredText.match(CONTACT_PHONE) || [];
   const firstContentIndex = originalLines.findIndex((line) => line.trim());
   let skippingPersonalSection = false;
 

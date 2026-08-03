@@ -1,10 +1,16 @@
 import type {
   JobPosting,
+  ProgrammeKnowledge,
   RankedJob,
   RecommendationLevel,
   ScoreBreakdown,
   StudentProfile,
 } from "../types";
+import { programmeKnowledgeIsUsable, programmeKnowledgeMatchingTerms } from "../programmeKnowledge";
+import {
+  conceptSimilarity,
+  type ConceptKind,
+} from "./concepts";
 
 export const SCORE_WEIGHTS: Record<keyof ScoreBreakdown, number> = {
   major: 0.4,
@@ -58,25 +64,91 @@ function completeText(job: JobPosting): string {
   ].join(" "));
 }
 
-function phraseCoverage(phrases: string[], target: string): number {
+function phraseMatchStrength(
+  phrase: string,
+  target: string,
+  semanticKinds?: readonly ConceptKind[],
+): number {
+  const normalizedPhrase = normalize(phrase);
+  const normalizedTarget = normalize(target);
+  if (!normalizedPhrase || !normalizedTarget) return 0;
+  let literalStrength = 0;
+  if (containsNormalizedPhrase(normalizedTarget, normalizedPhrase)) {
+    literalStrength = 1;
+  } else {
+    const meaningfulTokens = normalizedPhrase.split(" ").filter((token) => token.length > 1);
+    if (meaningfulTokens.length > 0 && meaningfulTokens.every(
+      (token) => containsNormalizedPhrase(normalizedTarget, token),
+    )) {
+      literalStrength = 1;
+    }
+  }
+  const semanticStrength = semanticKinds?.length
+    ? conceptSimilarity(phrase, target, semanticKinds)
+    : 0;
+  return Math.max(literalStrength, semanticStrength);
+}
+
+function escapeRegExp(value: string): string {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function containsNormalizedPhrase(target: string, phrase: string): boolean {
+  if (/\p{Script=Han}/u.test(phrase)) return target.includes(phrase);
+  const pattern = escapeRegExp(phrase).replace(/ /g, "\\s+");
+  return new RegExp(`(?:^|[^\\p{L}\\p{N}+#])${pattern}(?=$|[^\\p{L}\\p{N}+#])`, "u").test(target);
+}
+
+function phraseCoverage(
+  phrases: string[],
+  target: string,
+  semanticKinds?: readonly ConceptKind[],
+): number {
   const cleaned = phrases.map(normalize).filter(Boolean);
   if (!cleaned.length) return 50;
   if (!target) return 50;
-  const matches = cleaned.filter((phrase) => {
-    if (target.includes(phrase)) return true;
-    const meaningfulTokens = phrase.split(" ").filter((token) => token.length > 1);
-    return meaningfulTokens.length > 0 && meaningfulTokens.every((token) => target.includes(token));
-  }).length;
-  return Math.round((matches / cleaned.length) * 100);
+  const strength = phrases
+    .filter((phrase) => normalize(phrase))
+    .reduce((total, phrase) => total + phraseMatchStrength(phrase, target, semanticKinds), 0);
+  return Math.round((strength / cleaned.length) * 100);
 }
 
-function majorScore(profile: StudentProfile, target: string): number {
-  const profileTerms = [profile.major, profile.department].map(normalize).filter(Boolean);
-  if (!profileTerms.length) return 50;
-  if (profileTerms.some((term) => target.includes(term))) return 100;
-  const tokens = profileTerms.flatMap((term) => term.split(" ")).filter((token) => token.length > 2);
+const MAJOR_RECALL_KINDS = ["major", "job-family"] as const satisfies readonly ConceptKind[];
+
+function literalMajorScore(profileTerms: string[], target: string): number {
+  const normalizedTerms = profileTerms.map(normalize).filter(Boolean);
+  if (!normalizedTerms.length) return 50;
+  if (normalizedTerms.some((term) => target.includes(term))) return 100;
+  const tokens = normalizedTerms.flatMap((term) => term.split(" ")).filter((token) => token.length > 2);
   if (!tokens.length) return 50;
   return Math.round((tokens.filter((token) => target.includes(token)).length / tokens.length) * 100);
+}
+
+function programmeMajorRecallScore(
+  knowledge: ProgrammeKnowledge | undefined,
+  profile: StudentProfile,
+  target: string,
+): number {
+  if (!programmeKnowledgeIsUsable(knowledge, profile)) return 0;
+  const relevantTerms = programmeKnowledgeMatchingTerms(knowledge);
+  if (!relevantTerms.length) return 0;
+  return Math.round(Math.max(
+    ...relevantTerms.map((term) => phraseMatchStrength(term, target, MAJOR_RECALL_KINDS)),
+  ) * 100);
+}
+
+function majorScore(
+  profile: StudentProfile,
+  target: string,
+  programmeKnowledge?: ProgrammeKnowledge,
+): number {
+  const profileTerms = [profile.major, profile.department].filter((term) => term.trim());
+  const literalScore = literalMajorScore(profileTerms, target);
+  const semanticScore = profileTerms.length
+    ? Math.round(conceptSimilarity(profileTerms, target, MAJOR_RECALL_KINDS) * 100)
+    : 50;
+  const programmeScore = programmeMajorRecallScore(programmeKnowledge, profile, target);
+  return Math.max(literalScore, semanticScore, programmeScore);
 }
 
 function periodScore(profilePeriod: string, jobPeriod: string, target: string): number {
@@ -114,7 +186,9 @@ function buildReasons(job: JobPosting, profile: StudentProfile, scores: ScoreBre
   if (scores.major >= 70) reasons.push(`Strong relevance to ${profile.major || profile.department}`);
   if (scores.skills >= 60) {
     const target = completeText(job);
-    const matched = profile.skills.filter((skill) => target.includes(normalize(skill)));
+    const matched = profile.skills.filter(
+      (skill) => phraseMatchStrength(skill, target, ["skill"]) > 0,
+    );
     reasons.push(`Matches ${matched.slice(0, 3).join(", ") || "your technical skills"}`);
   }
   if (scores.interests >= 60) reasons.push("Aligns with your stated career interests");
@@ -124,13 +198,17 @@ function buildReasons(job: JobPosting, profile: StudentProfile, scores: ScoreBre
   return reasons;
 }
 
-export function scoreJob(job: JobPosting, profile: StudentProfile): RankedJob {
+export function scoreJob(
+  job: JobPosting,
+  profile: StudentProfile,
+  programmeKnowledge?: ProgrammeKnowledge,
+): RankedJob {
   const target = completeText(job);
   const interests = [...profile.interestedFields, ...profile.careerInterests, ...profile.internshipExperiences];
   const breakdown: ScoreBreakdown = {
-    major: majorScore(profile, target),
-    skills: phraseCoverage(profile.skills, target),
-    interests: phraseCoverage(interests, target),
+    major: majorScore(profile, target, programmeKnowledge),
+    skills: phraseCoverage(profile.skills, target, ["skill"]),
+    interests: phraseCoverage(interests, target, ["major", "skill", "job-family"]),
     location: phraseCoverage(profile.preferredLocations, normalize(job.location)),
     period: periodScore(profile.internshipPeriod, job.internshipPeriod, target),
   };
@@ -148,9 +226,13 @@ export function scoreJob(job: JobPosting, profile: StudentProfile): RankedJob {
   };
 }
 
-export function rankJobs(jobs: JobPosting[], profile: StudentProfile): RankedJob[] {
+export function rankJobs(
+  jobs: JobPosting[],
+  profile: StudentProfile,
+  programmeKnowledge?: ProgrammeKnowledge,
+): RankedJob[] {
   return jobs
-    .map((job) => scoreJob(job, profile))
+    .map((job) => scoreJob(job, profile, programmeKnowledge))
     .sort((a, b) => b.rankingScore - a.rankingScore || b.matchScore - a.matchScore || a.title.localeCompare(b.title))
     .map((job, index) => ({ ...job, rank: index + 1 }));
 }

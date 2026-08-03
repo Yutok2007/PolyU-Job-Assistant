@@ -6,6 +6,8 @@ describe("authenticated job-data API consent", () => {
   it("is denied by default and rejects stale consent versions", () => {
     expect(hasCurrentJobDataConsent(DEFAULT_PROVIDER_SETTINGS)).toBe(false);
     expect(hasCurrentJobDataConsent({ jobDataConsent: true, jobDataConsentVersion: "older-notice" })).toBe(false);
+    expect(hasCurrentJobDataConsent({ jobDataConsent: true, jobDataConsentVersion: "2026-07-29-v3" })).toBe(false);
+    expect(hasCurrentJobDataConsent({ jobDataConsent: true, jobDataConsentVersion: "2026-08-03-v4" })).toBe(false);
   });
 
   it("records the current notice version only after opt-in and supports revocation", () => {

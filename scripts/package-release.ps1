@@ -1,7 +1,7 @@
 param(
-  [string]$Version = "1.0.0",
+  [string]$Version = "1.1.0",
   [string]$DistributionDirectory = (Join-Path $PSScriptRoot "..\dist"),
-  [string]$OutputPath = (Join-Path $PSScriptRoot "..\polyu-job-assistant-v1.0.0.zip")
+  [string]$OutputPath = (Join-Path $PSScriptRoot "..\polyu-job-assistant-v1.1.0.zip")
 )
 
 Set-StrictMode -Version Latest

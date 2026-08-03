@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   profileNeedsPrivacyMigration,
+  sanitizeCvTextForMatching,
   sanitizeStudentProfile,
 } from "../src/profilePrivacy";
 import { getStoredState } from "../src/storage";
@@ -35,15 +36,45 @@ describe("student profile privacy migration", () => {
 
   it("keeps only recognized matching-related profile fields", () => {
     const profile = sanitizeStudentProfile({
+      faculty: "Faculty of Computer and Mathematical Sciences",
       major: "Data Science",
+      programmeCode: "  42470  ",
+      programmeAcademicYear: " 2026/27 ",
       internshipExperiences: ["Data intern"],
       unknownPrivateField: "remove me",
       targetJobCategories: ["internship", "invalid"],
     });
+    expect(profile.faculty).toBe("Faculty of Computer and Mathematical Sciences");
     expect(profile.major).toBe("Data Science");
+    expect(profile.programmeCode).toBe("42470");
+    expect(profile.programmeAcademicYear).toBe("2026/27");
     expect(profile.internshipExperiences).toEqual(["Data intern"]);
     expect(profile.targetJobCategories).toEqual(["internship"]);
     expect(profile).not.toHaveProperty("unknownPrivateField");
+  });
+
+  it("does not mistake a first-line academic unit for a person's name", () => {
+    expect(sanitizeCvTextForMatching([
+      "Department of Computing",
+      "Major: Computer Science",
+    ].join("\n"))).toContain("Department of Computing");
+
+    expect(sanitizeCvTextForMatching([
+      "电机及电子工程学系",
+      "专业：电气工程",
+    ].join("\n"))).toContain("电机及电子工程学系");
+  });
+
+  it("removes inline personal fields from a flattened PDF while retaining academic data", () => {
+    const flattened = "SYNTHETIC TEST CV 01 Completely fictional test data Name: Alex Testford Email: alex@example.com Phone: +852 9123 4567 PROFILE This personal summary should be removed. EDUCATION Degree: Bachelor of Engineering (Honours) Major: Electrical Engineering SKILLS Python, MATLAB";
+    const sanitized = sanitizeCvTextForMatching(flattened);
+
+    expect(sanitized).not.toContain("Alex Testford");
+    expect(sanitized).not.toContain("alex@example.com");
+    expect(sanitized).not.toContain("9123 4567");
+    expect(sanitized).not.toContain("personal summary");
+    expect(sanitized).toContain("Degree: Bachelor of Engineering (Honours)");
+    expect(sanitized).toContain("Major: Electrical Engineering");
   });
 
   it("overwrites a legacy plaintext profile with the minimized schema", async () => {

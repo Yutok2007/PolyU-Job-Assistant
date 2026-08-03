@@ -1,3 +1,65 @@
+# PolyU Job Assistant v1.1.0
+
+> **Independent and unofficial / 獨立開發、非官方產品**
+>
+> PolyU Job Assistant is independently developed by Yutok0423 and is not affiliated with, endorsed by, or operated by The Hong Kong Polytechnic University.
+
+## English
+
+### Better multilingual matching with optional official programme context
+
+Version 1.1.0 improves matching across English, Simplified Chinese, Traditional Chinese, and common discipline aliases. It also adds an optional, user-started research step that can use source-linked public PolyU programme information to clarify major relevance.
+
+### What changed
+
+- Normalize equivalent discipline, skill, job-title, and requirement concepts across supported languages while preserving the original CV and job wording for review.
+- Add an official faculty/school → academic-unit → major selector with FENG and other PolyU abbreviations, dependent filtering, independent-school handling, and migration of existing department/major profiles.
+- Treat common aliases such as electrical engineering and electric engineering as related concepts instead of relying only on exact text overlap.
+- Let users optionally enter a PolyU programme code and academic year, then manually research the matching programme through OpenAI web search or Gemini Google Search grounding.
+- Retain only citations from official HTTPS pages on `polyu.edu.hk` or its subdomains, excluding the authenticated Job Board; ambiguous or unresolved identities remain limited and do not influence matching.
+- Use an exact, source-backed programme record only to improve major-relevance and title-prefilter context. Curriculum content never proves that a student completed a subject, took an elective, or possesses a listed skill.
+- Reuse a verified programme result for up to 90 days and a limited result for up to 24 hours. Users can refresh or delete the local record at any time.
+- Let Job Watch reuse a fresh existing programme record for local matching, but never start or refresh programme web research automatically.
+
+### Privacy and consent
+
+Official programme research starts only when the user requests it and the current versioned AI-data consent notice is accepted. The selected OpenAI or Gemini service receives the entered degree, major, department, optional programme code and academic year, interface language, and an extension-generated official-source search instruction. It does not receive CV text, grades, name, personal summary, email address, phone number, PolyU password, SSO cookie, session token, or verification code for this feature. DeepSeek remains available for supported non-web AI features but is not used for source-backed programme research.
+
+This feature adds no Chrome host permission. Public PolyU pages are searched by the selected provider's grounded-search tool, and returned links are validated and handled as data rather than executable code.
+
+### Experimental and potentially unstable
+
+Programme identification, multilingual concept matching, authenticated extraction, AI analysis, company research, and Job Watch remain experimental. Programme pages and provider search results may be incomplete, outdated, ambiguous, or wrong. Users should review the cited official page and their own curriculum records before relying on a match.
+
+## 繁體中文
+
+### 更完善的多語言配對，並可選用理大官方課程資料
+
+v1.1.0 改善英文、簡體中文、繁體中文及常見學科別名之間的配對，並加入由使用者手動啟動的可選研究步驟，以附有來源的理大公開課程資料協助判斷專業相關性。
+
+### 更新內容
+
+- 將支援語言中的同義學科、技能、職位名稱及要求概念標準化，同時保留原始履歷及職位文字供使用者核對。
+- 加入官方「學院／獨立學院 → 學系／學院／學部 → 專業」選擇流程，顯示 FENG 等理大簡稱，支援逐級篩選、獨立學院及現有學系／專業資料遷移。
+- 將 electrical engineering、electric engineering、電機工程及電氣工程等常見別名視為相關概念，不再只依賴完全相同的字詞。
+- 使用者可選填理大課程編號及學年，然後手動透過 OpenAI 聯網搜尋或 Gemini Google Search grounding 查找對應課程。
+- 只保留來自 `polyu.edu.hk` 或其子網域之官方 HTTPS 頁面的引用，並排除登入後 Job Board；身分含糊或無法確認時只會標示資料有限，不會影響配對。
+- 只有身分完全確認且有官方來源的課程記錄，才可用於改善專業相關性及職位名稱預篩選。課程內容不代表學生已修讀某科、選修某課或掌握某項技能。
+- 已核實的課程研究結果最多重用 90 日；資料有限的結果最多重用 24 小時。使用者可隨時重新整理或刪除本機記錄。
+- Job Watch 可重用仍有效的現有課程記錄作本機配對，但永遠不會自動開始或重新整理課程聯網研究。
+
+### 私隱與同意
+
+只有在使用者主動要求，並已接受目前版本的 AI 資料同意聲明後，才會開始官方課程研究。所選 OpenAI 或 Gemini 服務會收到使用者填寫的學位、專業、學系、可選的課程編號及學年、介面語言，以及擴充功能產生的官方來源搜尋指令。此功能不會傳送履歷文字、成績、姓名、個人簡介、電郵地址、電話號碼、PolyU 密碼、SSO Cookie、Session Token 或驗證碼。DeepSeek 仍可用於受支援的非聯網 AI 功能，但不會用於附有來源的課程研究。
+
+此功能不會新增 Chrome 主機權限。理大公開頁面由所選服務商的 grounded-search 工具搜尋；傳回的連結經驗證後只會作為資料處理，不會作為程式碼執行。
+
+### 實驗性及可能不穩定
+
+課程身分識別、多語言概念配對、登入後資料擷取、AI 分析、公司調查及 Job Watch 仍屬實驗性功能。課程頁面及服務商搜尋結果可能不完整、過時、含糊或錯誤；依賴配對結果前，請核對引用的官方頁面及自己的課程記錄。
+
+---
+
 # PolyU Job Assistant v1.0.0
 
 > **Independent and unofficial / 獨立開發、非官方產品**

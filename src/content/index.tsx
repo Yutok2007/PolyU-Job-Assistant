@@ -12,10 +12,12 @@ import type {
   AiJobResult,
   CompanyCredibilityResearch,
   JobCategory,
+  ProgrammeKnowledge,
   RankedJob,
   StudentProfile,
 } from "../types";
 import styles from "./styles.css?inline";
+import { sanitizeProgrammeKnowledge } from "../programmeKnowledge";
 
 const HOST_ID = "polyu-job-intelligence-assistant-root";
 
@@ -49,6 +51,7 @@ async function analyzeCollectedJobs(
   jobs: ReturnType<typeof extractJobs>,
   profile: StudentProfile,
   detailLimit: number,
+  programmeKnowledge?: ProgrammeKnowledge,
 ): Promise<{
   jobs: Array<RankedJob & { aiMatchScore?: number }>;
   detailCandidates: number;
@@ -63,9 +66,9 @@ async function analyzeCollectedJobs(
   firstAiError?: string;
   firstCompanyError?: string;
 }> {
-  const prefilter = prefilterJobsByTitle(jobs, profile, detailLimit);
+  const prefilter = prefilterJobsByTitle(jobs, profile, detailLimit, programmeKnowledge);
   const crawl = await crawlJobDetails(prefilter.selected);
-  let ranked = rankJobs(crawl.jobs, profile);
+  let ranked = rankJobs(crawl.jobs, profile, programmeKnowledge);
   const verifiedIds = new Set(crawl.verifiedIds);
   const analysisQueue = ranked.filter((job) => verifiedIds.has(job.id));
   let aiCompleted = 0;
@@ -191,6 +194,7 @@ function registerMessageHandlers(): void {
       };
       useAiScoring?: unknown;
       profile?: unknown;
+      programmeKnowledge?: unknown;
       detailLimit?: unknown;
     };
     void (async () => {
@@ -238,6 +242,7 @@ function registerMessageHandlers(): void {
               collection.jobs.length || 1,
               Math.max(1, Math.round(Number(payload.detailLimit) || 40)),
             ),
+            sanitizeProgrammeKnowledge(payload.programmeKnowledge),
           )
           : null;
         sendResponse({

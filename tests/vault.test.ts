@@ -1,6 +1,7 @@
 import { webcrypto } from "node:crypto";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_PROFILE, DEFAULT_PROVIDER_SETTINGS } from "../src/types";
+import { programmeQueryKey } from "../src/programmeKnowledge";
 import {
   VaultLockedError,
   createVault,
@@ -82,6 +83,46 @@ describe("encrypted local vault", () => {
 
     await expect(unlockVault(passphrase)).resolves.toEqual(payload);
     expect(await getVaultStatus()).toEqual({ exists: true, unlocked: true });
+  });
+
+  it("keeps source-backed programme knowledge inside the encrypted vault", async () => {
+    const profile = {
+      ...DEFAULT_PROFILE,
+      major: "Electrical Engineering",
+      programmeCode: "42470",
+      programmeAcademicYear: "2026/27",
+    };
+    const programmeKnowledge = {
+      queryKey: programmeQueryKey(profile),
+      programmeName: "BEng (Hons) Scheme in Electrical Engineering",
+      programmeCode: "42470",
+      degreeLevel: "Bachelor",
+      department: "Electrical and Electronic Engineering",
+      academicYear: "2026/27",
+      coreDomains: ["Power systems"],
+      coreSubjects: ["Electrical Machines"],
+      curriculumExposure: ["Circuits"],
+      careerAreas: ["Electrical engineer"],
+      summary: "Official programme context.",
+      confidence: 90,
+      identityStatus: "exact" as const,
+      status: "researched" as const,
+      sources: [{ title: "PolyU", url: "https://www.polyu.edu.hk/study/ug/jupas/2026/js3170" }],
+      provider: "openai" as const,
+      language: "en" as const,
+      researchedAt: "2026-08-03T00:00:00.000Z",
+      cached: false,
+    };
+
+    await createVault("programme research vault passphrase", {
+      profile,
+      providers: DEFAULT_PROVIDER_SETTINGS,
+      programmeKnowledge,
+    });
+
+    expect(local.programmeKnowledge).toBeUndefined();
+    expect(JSON.stringify(local.encryptedVault)).not.toContain(programmeKnowledge.programmeName);
+    expect((await readVaultPayload())?.programmeKnowledge).toEqual(programmeKnowledge);
   });
 
   it("never writes legacy direct personal fields into a new encrypted vault", async () => {

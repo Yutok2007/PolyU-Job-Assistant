@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { calculateRankingScore, calculateWeightedScore, companyRankingAdjustment, rankJobs, SCORE_WEIGHTS, scoreJob } from "../src/analysis/scoring";
-import { DEFAULT_PROFILE, type JobPosting, type StudentProfile } from "../src/types";
+import { DEFAULT_PROFILE, type JobPosting, type ProgrammeKnowledge, type StudentProfile } from "../src/types";
 
 const profile: StudentProfile = {
   ...DEFAULT_PROFILE,
@@ -27,6 +27,30 @@ function job(overrides: Partial<JobPosting> = {}): JobPosting {
     categories: ["internship"],
     url: "https://jobboard-sao.polyu.edu.hk/jobs/one",
     source: "semantic-dom",
+    ...overrides,
+  };
+}
+
+function programmeKnowledge(overrides: Partial<ProgrammeKnowledge> = {}): ProgrammeKnowledge {
+  return {
+    queryKey: "beng|electrical engineering|js3170|2026|eee",
+    programmeName: "BEng in Electrical Engineering",
+    programmeCode: "JS3170",
+    degreeLevel: "Bachelor",
+    department: "Department of Electrical and Electronic Engineering",
+    academicYear: "2026/27",
+    coreDomains: ["Electrical Engineering"],
+    coreSubjects: ["Python"],
+    curriculumExposure: ["Python programming"],
+    careerAreas: ["AI Engineer"],
+    summary: "Official programme knowledge.",
+    confidence: 90,
+    identityStatus: "exact",
+    status: "researched",
+    sources: [{ title: "PolyU programme", url: "https://www.polyu.edu.hk/study/example" }],
+    provider: "openai",
+    language: "en",
+    researchedAt: new Date().toISOString(),
     ...overrides,
   };
 }
@@ -73,5 +97,73 @@ describe("job scoring", () => {
       preferredMajors: ["电气工程"], location: "香港", internshipPeriod: "7月至8月",
     }), chineseProfile);
     expect(result.matchScore).toBe(100);
+  });
+
+  it("matches majors and skills across Simplified Chinese, Traditional Chinese, and English", () => {
+    const crossLanguageProfile: StudentProfile = {
+      ...DEFAULT_PROFILE,
+      major: "Electrical Engineering",
+      skills: ["Machine Learning", "Embedded Systems"],
+    };
+    const result = scoreJob(job({
+      title: "電氣工程師",
+      description: "從事機器學習及嵌入式系統開發",
+      requiredSkills: ["機器學習", "嵌入式系統"],
+      preferredMajors: ["電機工程"],
+      location: "",
+      internshipPeriod: "",
+    }), crossLanguageProfile);
+
+    expect(result.breakdown.major).toBe(100);
+    expect(result.breakdown.skills).toBe(100);
+  });
+
+  it("treats adjacent engineering majors as related rather than identical", () => {
+    const electricalProfile = { ...DEFAULT_PROFILE, major: "Electrical Engineering" };
+    const result = scoreJob(job({
+      title: "Electronic Engineering Trainee",
+      description: "Electronics product testing",
+      preferredMajors: ["Electronic Engineering"],
+      requiredSkills: [],
+    }), electricalProfile);
+
+    expect(result.breakdown.major).toBeGreaterThanOrEqual(80);
+    expect(result.breakdown.major).toBeLessThan(100);
+  });
+
+  it("does not treat Java as JavaScript or C as C++", () => {
+    const languageProfile = { ...DEFAULT_PROFILE, skills: ["Java", "C"] };
+    const result = scoreJob(job({
+      title: "JavaScript and C++ Developer",
+      description: "Requires JavaScript and C++ only.",
+      requiredSkills: ["JavaScript", "C++"],
+      preferredMajors: [],
+    }), languageProfile);
+
+    expect(result.breakdown.skills).toBe(0);
+  });
+
+  it("uses official programme knowledge only for major and job-family recall", () => {
+    const sparseProfile = {
+      ...DEFAULT_PROFILE,
+      degree: "BEng",
+      major: "Electrical Engineering",
+      programmeCode: "JS3170",
+      programmeAcademicYear: "2026",
+      department: "EEE",
+      skills: ["Java"],
+    };
+    const aiJob = job({
+      title: "AI Engineer",
+      description: "Python model development",
+      requiredSkills: ["Python"],
+      preferredMajors: [],
+    });
+    const withoutKnowledge = scoreJob(aiJob, sparseProfile);
+    const withKnowledge = scoreJob(aiJob, sparseProfile, programmeKnowledge());
+
+    expect(withKnowledge.breakdown.major).toBeGreaterThan(withoutKnowledge.breakdown.major);
+    expect(withKnowledge.breakdown.skills).toBe(withoutKnowledge.breakdown.skills);
+    expect(withKnowledge.breakdown.skills).toBe(0);
   });
 });

@@ -1,5 +1,6 @@
-import type { ProviderSettings, StudentProfile } from "./types";
+import type { ProgrammeKnowledge, ProviderSettings, StudentProfile } from "./types";
 import { profileNeedsPrivacyMigration, sanitizeStudentProfile } from "./profilePrivacy";
+import { sanitizeProgrammeKnowledge } from "./programmeKnowledge";
 
 const VAULT_STORAGE_KEY = "encryptedVault";
 const SESSION_KEY = "vaultSessionKey";
@@ -10,6 +11,7 @@ const AAD = new TextEncoder().encode("polyu-job-assistant-vault-v1");
 export interface VaultPayload {
   profile: StudentProfile;
   providers: ProviderSettings;
+  programmeKnowledge?: ProgrammeKnowledge;
 }
 
 interface VaultEnvelope {
@@ -131,14 +133,18 @@ export async function createVault(passphrase: string, payload: VaultPayload): Pr
     cipher: {
       name: "AES-GCM",
       iv: bytesToBase64(iv),
-      ciphertext: await encryptPayload({ ...payload, profile: sanitizeStudentProfile(payload.profile) }, key, iv),
+      ciphertext: await encryptPayload({
+        ...payload,
+        profile: sanitizeStudentProfile(payload.profile),
+        programmeKnowledge: sanitizeProgrammeKnowledge(payload.programmeKnowledge),
+      }, key, iv),
     },
     createdAt: now,
     updatedAt: now,
   };
   await chrome.storage.local.set({ [VAULT_STORAGE_KEY]: envelope });
   await rememberSessionKey(key);
-  await chrome.storage.local.remove(["profile", "providers"]);
+  await chrome.storage.local.remove(["profile", "providers", "programmeKnowledge"]);
 }
 
 export async function unlockVault(passphrase: string): Promise<VaultPayload> {
@@ -148,7 +154,11 @@ export async function unlockVault(passphrase: string): Promise<VaultPayload> {
     const key = await deriveKey(passphrase, base64ToBytes(envelope.kdf.salt), envelope.kdf.iterations);
     const rawPayload = await decryptPayload(envelope, key);
     await rememberSessionKey(key);
-    const payload = { ...rawPayload, profile: sanitizeStudentProfile(rawPayload.profile) };
+    const payload = {
+      ...rawPayload,
+      profile: sanitizeStudentProfile(rawPayload.profile),
+      programmeKnowledge: sanitizeProgrammeKnowledge(rawPayload.programmeKnowledge),
+    };
     if (profileNeedsPrivacyMigration(rawPayload.profile)) await writeVaultPayload(payload);
     return payload;
   } catch {
@@ -167,7 +177,11 @@ export async function readVaultPayload(): Promise<VaultPayload | null> {
   if (!key) throw new VaultLockedError();
   try {
     const rawPayload = await decryptPayload(envelope, key);
-    const payload = { ...rawPayload, profile: sanitizeStudentProfile(rawPayload.profile) };
+    const payload = {
+      ...rawPayload,
+      profile: sanitizeStudentProfile(rawPayload.profile),
+      programmeKnowledge: sanitizeProgrammeKnowledge(rawPayload.programmeKnowledge),
+    };
     if (profileNeedsPrivacyMigration(rawPayload.profile)) await writeVaultPayload(payload);
     return payload;
   } catch {
@@ -187,7 +201,11 @@ export async function writeVaultPayload(payload: VaultPayload): Promise<void> {
     cipher: {
       ...envelope.cipher,
       iv: bytesToBase64(iv),
-      ciphertext: await encryptPayload({ ...payload, profile: sanitizeStudentProfile(payload.profile) }, key, iv),
+      ciphertext: await encryptPayload({
+        ...payload,
+        profile: sanitizeStudentProfile(payload.profile),
+        programmeKnowledge: sanitizeProgrammeKnowledge(payload.programmeKnowledge),
+      }, key, iv),
     },
     updatedAt: new Date().toISOString(),
   };

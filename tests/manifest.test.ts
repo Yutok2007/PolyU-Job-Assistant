@@ -18,7 +18,7 @@ const manifest = JSON.parse(
 describe("authenticated Job Board manifest access", () => {
   it("injects the assistant on every HTTPS Job Board route after login", () => {
     expect(manifest.manifest_version).toBe(3);
-    expect(manifest.version).toBe("1.0.0");
+    expect(manifest.version).toBe("1.1.0");
     expect(manifest.host_permissions).toContain("https://jobboard-sao.polyu.edu.hk/*");
     expect(manifest.content_scripts).toContainEqual({
       matches: ["https://jobboard-sao.polyu.edu.hk/*"],

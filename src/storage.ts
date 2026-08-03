@@ -3,6 +3,7 @@ import {
   DEFAULT_PROFILE,
   DEFAULT_PROVIDER_SETTINGS,
   type Preferences,
+  type ProgrammeKnowledge,
   type ProviderSettings,
   type StudentProfile,
   type WidgetPosition,
@@ -11,11 +12,13 @@ import { getVaultStatus, readVaultPayload, writeVaultPayload } from "./vault";
 import { normalizeCollectionLimit, normalizeDetailAnalysisLimit } from "./preferences";
 import { profileNeedsPrivacyMigration, sanitizeStudentProfile } from "./profilePrivacy";
 import { normalizeAppearance } from "./appearance";
+import { sanitizeProgrammeKnowledge } from "./programmeKnowledge";
 
 export interface StoredState {
   profile: StudentProfile;
   preferences: Preferences;
   providers: ProviderSettings;
+  programmeKnowledge?: ProgrammeKnowledge;
 }
 
 function mergePreferences(value?: Partial<Preferences>): Preferences {
@@ -36,7 +39,7 @@ function mergePreferences(value?: Partial<Preferences>): Preferences {
 
 export async function getStoredState(): Promise<StoredState> {
   const [stored, vaulted] = await Promise.all([
-    chrome.storage.local.get(["profile", "preferences", "providers"]),
+    chrome.storage.local.get(["profile", "preferences", "providers", "programmeKnowledge"]),
     readVaultPayload(),
   ]);
   const rawProfile = vaulted?.profile || stored.profile;
@@ -48,12 +51,13 @@ export async function getStoredState(): Promise<StoredState> {
     profile,
     preferences: mergePreferences(stored.preferences as Partial<Preferences> | undefined),
     providers: mergeProviders(vaulted?.providers || (stored.providers as Partial<ProviderSettings> | undefined)),
+    programmeKnowledge: sanitizeProgrammeKnowledge(vaulted?.programmeKnowledge || stored.programmeKnowledge),
   };
 }
 
 export async function getPublicState(): Promise<Omit<StoredState, "providers">> {
   const state = await getStoredState();
-  return { profile: state.profile, preferences: state.preferences };
+  return { profile: state.profile, preferences: state.preferences, programmeKnowledge: state.programmeKnowledge };
 }
 
 export async function getPreferences(): Promise<Preferences> {
@@ -110,12 +114,32 @@ export async function saveProviders(providers: ProviderSettings): Promise<void> 
   await writeVaultPayload({ ...payload, providers });
 }
 
-export async function saveSensitiveState(profile: StudentProfile, providers: ProviderSettings): Promise<void> {
-  const sanitizedProfile = sanitizeStudentProfile(profile);
+export async function saveProgrammeKnowledge(programmeKnowledge?: ProgrammeKnowledge): Promise<void> {
+  const sanitizedKnowledge = sanitizeProgrammeKnowledge(programmeKnowledge);
   const status = await getVaultStatus();
   if (status.exists) {
-    await writeVaultPayload({ profile: sanitizedProfile, providers });
+    const payload = await readVaultPayload();
+    if (!payload) throw new Error("Encrypted vault data is missing.");
+    await writeVaultPayload({ ...payload, programmeKnowledge: sanitizedKnowledge });
+    return;
+  }
+  if (sanitizedKnowledge) await chrome.storage.local.set({ programmeKnowledge: sanitizedKnowledge });
+  else await chrome.storage.local.remove("programmeKnowledge");
+}
+
+export async function saveSensitiveState(
+  profile: StudentProfile,
+  providers: ProviderSettings,
+  programmeKnowledge?: ProgrammeKnowledge,
+): Promise<void> {
+  const sanitizedProfile = sanitizeStudentProfile(profile);
+  const sanitizedKnowledge = sanitizeProgrammeKnowledge(programmeKnowledge);
+  const status = await getVaultStatus();
+  if (status.exists) {
+    await writeVaultPayload({ profile: sanitizedProfile, providers, programmeKnowledge: sanitizedKnowledge });
   } else {
     await chrome.storage.local.set({ profile: sanitizedProfile, providers });
+    if (sanitizedKnowledge) await chrome.storage.local.set({ programmeKnowledge: sanitizedKnowledge });
+    else await chrome.storage.local.remove("programmeKnowledge");
   }
 }

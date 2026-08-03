@@ -1,8 +1,26 @@
 import { useEffect, useMemo, useState } from "react";
+import {
+  canonicalizePolyuDegree,
+  canonicalizePolyuDepartment,
+  canonicalizePolyuFaculty,
+  canonicalizePolyuMajor,
+  polyuDepartmentBelongsToFaculty,
+  polyuDepartmentForMajor,
+  polyuDepartmentOptionsForFaculty,
+  polyuDepartmentSelectOptionsForFaculty,
+  polyuDegreeOptions,
+  polyuFacultyForDepartment,
+  polyuFacultyIsStandalone,
+  polyuFacultyOptions,
+  polyuMajorBelongsToDepartment,
+  polyuMajorOptionsForDepartment,
+  polyuMajorSelectOptionsForDepartment,
+} from "../academicOptions";
 import { hasCurrentJobDataConsent, setJobDataConsent } from "../aiConsent";
 import { CvFileError, extractTextFromCv } from "../analysis/cvFile";
 import { extractProfileLocally, mergeProfileExtraction } from "../analysis/cvProfile";
 import { estimateGraduationYear } from "../analysis/graduationYear";
+import { formatInternshipPeriodRange, parseInternshipPeriodRange } from "../analysis/internshipPeriod";
 import { JOB_CATEGORY_ORDER } from "../analysis/jobCategories";
 import { BrandIcon } from "../components/BrandIcon";
 import { nextSolarTransition, parseSolarCoordinates, type ResolvedAppearance } from "../appearance";
@@ -15,7 +33,10 @@ import { createVault, getVaultStatus, lockVault, unlockVault, type VaultStatus }
 import { useResolvedAppearance } from "../useResolvedAppearance";
 import { AboutPanel } from "./AboutPanel";
 import { createAboutTranslator } from "./aboutI18n";
+import { ApiHelpPanel } from "./ApiHelpPanel";
 import { JobWatchPanel } from "./JobWatchPanel";
+import { WelcomeDialog } from "./WelcomeDialog";
+import { markOptionsWelcomeSeen, shouldShowOptionsWelcome } from "./welcomeState";
 import {
   DEFAULT_PREFERENCES,
   DEFAULT_PROFILE,
@@ -25,6 +46,7 @@ import {
   type JobCategory,
   type Language,
   type Preferences,
+  type ProgrammeKnowledge,
   type ProviderSettings,
   type StudentProfile,
 } from "../types";
@@ -45,6 +67,27 @@ export function sectionFromHash(hash: string): Section {
 const listToText = (values: string[]): string => values.join(", ");
 const textToList = (value: string): string[] => [...new Set(value.split(/[,;，；、\n]/).map((item) => item.trim()).filter(Boolean))];
 
+export function localizeProfileAcademicFields(profile: StudentProfile, language: Language): StudentProfile {
+  const major = canonicalizePolyuMajor(profile.major, language);
+  let department = canonicalizePolyuDepartment(profile.department, language);
+  let faculty = canonicalizePolyuFaculty(profile.faculty, language);
+  const inferredDepartment = polyuDepartmentForMajor(major, language);
+  if (inferredDepartment && (!department || !polyuMajorBelongsToDepartment(major, department))) {
+    department = inferredDepartment;
+  }
+  const inferredFaculty = polyuFacultyForDepartment(department, language);
+  if (inferredFaculty && (!faculty || !polyuDepartmentBelongsToFaculty(department, faculty))) {
+    faculty = inferredFaculty;
+  }
+  return {
+    ...profile,
+    degree: canonicalizePolyuDegree(profile.degree, language),
+    faculty,
+    department,
+    major,
+  };
+}
+
 interface CvAiResponse {
   ok: boolean;
   profile?: Partial<StudentProfile>;
@@ -56,6 +99,7 @@ export function App(): React.JSX.Element {
   const [profile, setProfile] = useState<StudentProfile>(DEFAULT_PROFILE);
   const [preferences, setPreferences] = useState<Preferences>(DEFAULT_PREFERENCES);
   const [providers, setProviders] = useState<ProviderSettings>(DEFAULT_PROVIDER_SETTINGS);
+  const [programmeKnowledge, setProgrammeKnowledge] = useState<ProgrammeKnowledge | undefined>();
   const [showKey, setShowKey] = useState(false);
   const [saving, setSaving] = useState(false);
   const [status, setStatus] = useState("");
@@ -69,6 +113,7 @@ export function App(): React.JSX.Element {
   const [cvBusy, setCvBusy] = useState(false);
   const [cvStatus, setCvStatus] = useState("");
   const [cvError, setCvError] = useState("");
+  const [welcomeOpen, setWelcomeOpen] = useState(false);
 
   useEffect(() => {
     void (async () => {
@@ -78,14 +123,21 @@ export function App(): React.JSX.Element {
       if (!currentVaultStatus.exists || currentVaultStatus.unlocked) {
         try {
           const state = await getStoredState();
-          setProfile(state.profile);
+          setProfile(localizeProfileAcademicFields(state.profile, state.preferences.language));
           setPreferences(state.preferences);
           setProviders(state.providers);
+          setProgrammeKnowledge(state.programmeKnowledge);
         } catch {
           setVaultStatus({ exists: true, unlocked: false });
         }
       }
     })();
+  }, []);
+
+  useEffect(() => {
+    void shouldShowOptionsWelcome()
+      .then(setWelcomeOpen)
+      .catch(() => setWelcomeOpen(true));
   }, []);
 
   useEffect(() => {
@@ -102,6 +154,22 @@ export function App(): React.JSX.Element {
     ];
     return Math.round((checks.filter(Boolean).length / checks.length) * 100);
   }, [profile]);
+  const facultyOptions = useMemo(
+    () => polyuFacultyOptions(preferences.language),
+    [preferences.language],
+  );
+  const departmentOptions = useMemo(
+    () => polyuDepartmentSelectOptionsForFaculty(profile.faculty, preferences.language),
+    [preferences.language, profile.faculty],
+  );
+  const majorOptions = useMemo(
+    () => polyuMajorSelectOptionsForDepartment(profile.department, preferences.language),
+    [preferences.language, profile.department],
+  );
+  const internshipPeriodRange = useMemo(
+    () => parseInternshipPeriodRange(profile.internshipPeriod),
+    [profile.internshipPeriod],
+  );
   const t = createTranslator(preferences.language);
   const resolvedAppearance = useResolvedAppearance(preferences);
   const solarCoordinates = parseSolarCoordinates(preferences.solarLatitude, preferences.solarLongitude);
@@ -140,6 +208,62 @@ export function App(): React.JSX.Element {
     void savePreferences(nextPreferences);
   }
 
+  function updateLanguage(language: Language, saveImmediately = false): void {
+    const nextPreferences = { ...preferences, language };
+    setPreferences(nextPreferences);
+    setProfile((current) => localizeProfileAcademicFields(current, language));
+    if (saveImmediately) void savePreferences(nextPreferences);
+  }
+
+  function updateFaculty(faculty: string): void {
+    setProfile((current) => {
+      const departments = polyuDepartmentOptionsForFaculty(faculty, preferences.language);
+      const currentDepartment = current.department
+        && polyuDepartmentBelongsToFaculty(current.department, faculty)
+        ? canonicalizePolyuDepartment(current.department, preferences.language)
+        : "";
+      const department = polyuFacultyIsStandalone(faculty)
+        ? departments[0] || ""
+        : currentDepartment;
+      return {
+        ...current,
+        faculty,
+        department,
+        major: current.major && department && polyuMajorBelongsToDepartment(current.major, department)
+          ? canonicalizePolyuMajor(current.major, preferences.language)
+          : "",
+      };
+    });
+  }
+
+  function updateDepartment(department: string): void {
+    setProfile((current) => ({
+      ...current,
+      department,
+      major: current.major && polyuMajorBelongsToDepartment(current.major, department)
+        ? canonicalizePolyuMajor(current.major, preferences.language)
+        : "",
+    }));
+  }
+
+  function updateInternshipStart(start: string): void {
+    setProfile((current) => {
+      const currentRange = parseInternshipPeriodRange(current.internshipPeriod);
+      const end = currentRange.end && currentRange.end >= start ? currentRange.end : "";
+      return { ...current, internshipPeriod: formatInternshipPeriodRange(start, end) };
+    });
+  }
+
+  function updateInternshipEnd(end: string): void {
+    setProfile((current) => {
+      const currentRange = parseInternshipPeriodRange(current.internshipPeriod);
+      return {
+        ...current,
+        internshipPeriod: formatInternshipPeriodRange(currentRange.start, end >= currentRange.start ? end : ""),
+      };
+    });
+  }
+
   function updateSolarCoordinate(field: "solarLatitude" | "solarLongitude", value: string): void {
     const nextPreferences = { ...preferences, [field]: value };
     setPreferences(nextPreferences);
@@ -171,7 +295,7 @@ export function App(): React.JSX.Element {
     setSaving(true);
     setStatus("");
     try {
-      await Promise.all([saveSensitiveState(profile, providers), savePreferences(preferences)]);
+      await Promise.all([saveSensitiveState(profile, providers, programmeKnowledge), savePreferences(preferences)]);
       setStatus(t("savedLocally"));
       window.setTimeout(() => setStatus(""), 2500);
     } finally {
@@ -191,7 +315,7 @@ export function App(): React.JSX.Element {
     }
     setVaultBusy(true);
     try {
-      await createVault(vaultPassphrase, { profile, providers });
+      await createVault(vaultPassphrase, { profile, providers, programmeKnowledge });
       setVaultStatus({ exists: true, unlocked: true });
       setVaultPassphrase("");
       setVaultConfirm("");
@@ -208,8 +332,9 @@ export function App(): React.JSX.Element {
     setVaultBusy(true);
     try {
       const payload = await unlockVault(vaultPassphrase);
-      setProfile(payload.profile);
+      setProfile(localizeProfileAcademicFields(payload.profile, preferences.language));
       setProviders(payload.providers);
+      setProgrammeKnowledge(payload.programmeKnowledge);
       setVaultStatus({ exists: true, unlocked: true });
       setVaultPassphrase("");
     } catch {
@@ -232,10 +357,13 @@ export function App(): React.JSX.Element {
     setCvStatus(t("cvReading"));
     try {
       const text = await extractTextFromCv(file);
-      const localExtraction = extractProfileLocally(text);
+      const localExtraction = extractProfileLocally(text, preferences.language);
       setCvText(text);
       setCvFileName(file.name);
-      setProfile((current) => mergeProfileExtraction(current, localExtraction, false));
+      setProfile((current) => localizeProfileAcademicFields(
+        mergeProfileExtraction(current, localExtraction, true),
+        preferences.language,
+      ));
       setCvStatus(t("cvLocalExtracted", { count: text.length }));
     } catch (error) {
       const key = error instanceof CvFileError
@@ -259,13 +387,29 @@ export function App(): React.JSX.Element {
         cvText: sanitizeCvTextForMatching(cvText),
       }) as CvAiResponse;
       if (!response.ok || !response.profile) throw new Error(response.error || t("cvParseFailed"));
-      setProfile((current) => mergeProfileExtraction(current, response.profile || {}, true));
+      setProfile((current) => localizeProfileAcademicFields(
+        mergeProfileExtraction(current, response.profile || {}, true),
+        preferences.language,
+      ));
       setCvStatus(t("cvAiExtracted"));
     } catch (error) {
       setCvError(error instanceof Error ? error.message : t("cvParseFailed"));
       setCvStatus("");
     } finally {
       setCvBusy(false);
+    }
+  }
+
+  async function dismissWelcome(startWithProfile = false): Promise<void> {
+    setWelcomeOpen(false);
+    try {
+      await markOptionsWelcomeSeen();
+    } catch {
+      // The guide can still be dismissed if local extension storage is temporarily unavailable.
+    }
+    if (startWithProfile) {
+      setSection("profile");
+      window.location.hash = "profile";
     }
   }
 
@@ -287,7 +431,7 @@ export function App(): React.JSX.Element {
               onChange={updateAppearance}
               compact
             />
-            <label className="gate-language"><span>{t("language")}</span><select value={preferences.language} onChange={(event) => { const language = event.target.value as Language; setPreferences({ ...preferences, language }); void savePreferences({ ...preferences, language }); }}><option value="en">English</option><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option></select></label>
+            <label className="gate-language"><span>{t("language")}</span><select value={preferences.language} onChange={(event) => updateLanguage(event.target.value as Language, true)}><option value="en">English</option><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option></select></label>
           </div>
         </div>
         <form className="vault-gate-card" onSubmit={(event) => { event.preventDefault(); void handleUnlockVault(); }}>
@@ -323,7 +467,7 @@ export function App(): React.JSX.Element {
       <main className="main">
         <div className="workspace">
           <aside className="sidebar">
-            <label className="language-picker"><span>{t("language")}</span><select value={preferences.language} onChange={(event) => setPreferences({ ...preferences, language: event.target.value as Language })}><option value="en">English</option><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option></select></label>
+            <label className="language-picker"><span>{t("language")}</span><select value={preferences.language} onChange={(event) => updateLanguage(event.target.value as Language)}><option value="en">English</option><option value="zh-CN">简体中文</option><option value="zh-TW">繁體中文</option></select></label>
             <ThemeSwitch
               appearance={preferences.appearance}
               resolvedAppearance={resolvedAppearance}
@@ -375,17 +519,64 @@ export function App(): React.JSX.Element {
                   <p className="cv-privacy">{t("cvPrivacy")}</p>
                 </div>
                 <div className="form-grid">
-                  <Field label={t("degree")}><input type="text" value={profile.degree} onChange={(e) => setProfile({ ...profile, degree: e.target.value })} /></Field>
-                  <Field label={t("majorProgramme")}><input type="text" value={profile.major} onChange={(e) => setProfile({ ...profile, major: e.target.value })} placeholder={t("majorPlaceholder")} /></Field>
-                  <Field label={t("department")}><input type="text" value={profile.department} onChange={(e) => setProfile({ ...profile, department: e.target.value })} placeholder={t("departmentPlaceholder")} /></Field>
+                  <Field label={t("degree")} help={t("degreeHelp")}>
+                    <select value={profile.degree} onChange={(e) => setProfile({ ...profile, degree: e.target.value })}>
+                      <option value="">{t("degreePlaceholder")}</option>
+                      {polyuDegreeOptions(preferences.language).map((option) => <option key={option} value={option}>{option}</option>)}
+                    </select>
+                  </Field>
+                  <Field label={t("facultySchool")} help={t("facultySelectHelp")}>
+                    <select value={profile.faculty} onChange={(e) => updateFaculty(e.target.value)}>
+                      <option value="">{t("facultyPlaceholder")}</option>
+                      {facultyOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                    </select>
+                  </Field>
+                  <Field label={t("department")} help={t("departmentSelectHelp")}>
+                    <select
+                      value={profile.department}
+                      onChange={(e) => updateDepartment(e.target.value)}
+                      disabled={!profile.faculty || polyuFacultyIsStandalone(profile.faculty)}
+                    >
+                      <option value="">{profile.faculty ? t("departmentPlaceholder") : t("selectFacultyFirst")}</option>
+                      {departmentOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                    </select>
+                  </Field>
+                  <Field label={t("majorProgramme")} help={t("majorSelectHelp")}>
+                    <select
+                      value={profile.major}
+                      onChange={(e) => setProfile({ ...profile, major: e.target.value })}
+                      disabled={!profile.department || majorOptions.length === 0}
+                    >
+                      <option value="">{profile.department ? t("majorPlaceholder") : t("selectDepartmentFirst")}</option>
+                      {majorOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+                    </select>
+                  </Field>
                   <Field label={t("yearOfStudy")}><select value={profile.yearOfStudy} onChange={(e) => setProfile({ ...profile, yearOfStudy: e.target.value })}><option value="">{t("selectYear")}</option><option value="Year 1">{t("year1")}</option><option value="Year 2">{t("year2")}</option><option value="Year 3">{t("year3")}</option><option value="Year 4">{t("year4")}</option><option value="Year 5+">{t("year5")}</option><option value="Postgraduate">{t("postgraduate")}</option><option value="Fresh graduate">{t("freshGraduate")}</option></select></Field>
                   <Field label={t("graduationYear")} help={t("graduationYearHelp", { year: currentYear })}><input type="text" value={estimatedGraduationYear} readOnly placeholder={t("graduationYearPending")} /></Field>
-                  <Field label={t("internshipPeriod")}><input type="text" value={profile.internshipPeriod} onChange={(e) => setProfile({ ...profile, internshipPeriod: e.target.value })} placeholder={t("internshipPlaceholder")} /></Field>
+                  <Field label={t("internshipPeriod")} full help={t("internshipPeriodHelp")}>
+                    <div className="internship-month-range">
+                      <label className="internship-month-control">
+                        <span>{t("internshipStartMonth")}</span>
+                        <input type="month" value={internshipPeriodRange.start} onChange={(event) => updateInternshipStart(event.target.value)} />
+                      </label>
+                      <span className="internship-month-arrow" aria-hidden="true">→</span>
+                      <label className="internship-month-control">
+                        <span>{t("internshipEndMonth")}</span>
+                        <input
+                          type="month"
+                          min={internshipPeriodRange.start || undefined}
+                          value={internshipPeriodRange.end}
+                          disabled={!internshipPeriodRange.start}
+                          onChange={(event) => updateInternshipEnd(event.target.value)}
+                        />
+                      </label>
+                    </div>
+                  </Field>
                   <div className="divider" />
                   <Field label={t("skills")} full emphasis help={t("skillsHelp")}><textarea value={listToText(profile.skills)} onChange={(e) => setProfileList("skills", e.target.value)} placeholder={t("skillsPlaceholder")} /></Field>
                   <Field label={t("education")} full help={t("listHelp")}><textarea value={listToText(profile.education)} onChange={(e) => setProfileList("education", e.target.value)} /></Field>
                   <Field label={t("experience")} full emphasis help={t("listHelp")}><textarea value={listToText(profile.internshipExperiences)} onChange={(e) => setProfileList("internshipExperiences", e.target.value)} /></Field>
-                  <Field label={t("projects")} full help={t("listHelp")}><textarea value={listToText(profile.projects)} onChange={(e) => setProfileList("projects", e.target.value)} /></Field>
+                  <Field label={t("projects")} full emphasis help={t("listHelp")}><textarea value={listToText(profile.projects)} onChange={(e) => setProfileList("projects", e.target.value)} /></Field>
                   <Field label={t("certifications")}><input type="text" value={listToText(profile.certifications)} onChange={(e) => setProfileList("certifications", e.target.value)} /></Field>
                   <Field label={t("languages")}><input type="text" value={listToText(profile.languages)} onChange={(e) => setProfileList("languages", e.target.value)} /></Field>
                   <Field label={t("interestedFields")} full><textarea value={listToText(profile.interestedFields)} onChange={(e) => setProfileList("interestedFields", e.target.value)} placeholder={t("interestedPlaceholder")} /></Field>
@@ -480,6 +671,7 @@ export function App(): React.JSX.Element {
             {section === "ai" && (
               <>
                 <div className="section-head"><div><h2>{t("aiProvidersTitle")}</h2><p className="section-description">{t("aiProvidersDescription")}</p></div></div>
+                <ApiHelpPanel language={preferences.language} selectedProvider={providers.selected} />
                 <div className="provider-tabs">
                   {(["deepseek", "openai", "gemini"] as AiProvider[]).map((provider) => <button type="button" key={provider} className={`provider-tab ${providers.selected === provider ? "active" : ""}`} onClick={() => { setProviders({ ...providers, selected: provider }); setShowKey(false); }}>{provider === "openai" ? "OpenAI" : provider[0].toUpperCase() + provider.slice(1)}</button>)}
                 </div>
@@ -540,12 +732,23 @@ export function App(): React.JSX.Element {
               <JobWatchPanel language={preferences.language} targetJobCategories={profile.targetJobCategories} />
             )}
             {section === "about" && (
-              <AboutPanel language={preferences.language} version={extensionVersion} />
+              <AboutPanel
+                language={preferences.language}
+                version={extensionVersion}
+                onOpenWelcome={() => setWelcomeOpen(true)}
+              />
             )}
             {section !== "advanced" && section !== "about" && <div className="save-bar"><span className="status">{status}</span><button className="button" type="button" disabled={saving} onClick={() => void saveAll()}>{saving ? t("saving") : t("saveSettings")}</button></div>}
           </section>
         </div>
       </main>
+      {welcomeOpen && (
+        <WelcomeDialog
+          language={preferences.language}
+          onClose={() => void dismissWelcome()}
+          onStart={() => void dismissWelcome(true)}
+        />
+      )}
     </div>
   );
 }

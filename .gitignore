@@ -1,5 +1,7 @@
 node_modules/
 dist/
+output/
+polyu-job-assistant-v*/
 .DS_Store
 *.log
 *.zip

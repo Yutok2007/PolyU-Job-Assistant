@@ -1,14 +1,14 @@
 # Chrome Web Store privacy form answers
 
-These answers describe the current local build as of July 30, 2026. Recheck the final packaged version and public policy before submission.
+These answers describe the current local build as of August 3, 2026. Recheck the final packaged version and public policy before submission.
 
 ## Single purpose description
 
-PolyU Job Intelligence Assistant has one purpose: to help signed-in PolyU students find, review, and track better-fit opportunities on the PolyU Job Board. It reads job listings only on jobboard-sao.polyu.edu.hk, compares them with a user-managed student profile, and presents explainable filtering, ranking, saved-search monitoring, local job lists, and optional AI-assisted analysis. CV import, job-type filters, scheduled Job Watch tasks, exports, and source-backed company research directly support this purpose. It does not submit applications, read PolyU passwords, track unrelated browsing, send email, or display advertising.
+PolyU Job Intelligence Assistant has one purpose: to help signed-in PolyU students find, review, and track better-fit opportunities on the PolyU Job Board. It compares visible listings with a user-managed profile and provides explainable filtering, ranking, saved-search monitoring, and optional AI analysis. CV import, multilingual concept matching, job-type filters, Job Watch, exports, source-backed company research, and user-started research of official PolyU programme pages directly support this purpose. It does not submit applications, read PolyU passwords, track unrelated browsing, send email, or display advertising.
 
 ## storage justification
 
-The storage permission is required to keep matching-related student fields (education, skills, internship experience, projects, interests, preferred locations, and availability), matching preferences, selected job types, scan limits, language, appearance mode, optional manually entered sunrise/sunset latitude and longitude, widget position, consent state, and optional AI provider configuration between browser sessions. The appearance coordinates stay local, are used only for on-device sunrise/sunset calculation, and do not require Chrome's geolocation permission. The structured profile does not store a name, personal summary, email address, or phone number. Storage also holds user-supplied API keys, source-backed company-research cache entries, verified official website identity links/reasons/confidence, Job Watch filter rules and schedules, deduplicated local job results, application statuses, and user notes. Verified website identities expire after 90 days, grounded credibility results after 30 days, and inconclusive findings after 24 hours. Users may optionally place the profile and provider credentials in the extension's AES-256-GCM encrypted local vault. The extension has no developer-operated backend and does not use storage for analytics or advertising.
+The storage permission keeps the matching profile (degree, faculty or independent school, academic unit, major, optional programme code/year, education, skills, internship experience, interests, locations, and availability), preferences, language/theme, scan limits, widget position, consent, and provider settings between sessions. It also stores user-supplied API keys, company-research cache entries, Job Watch schedules/results/statuses/notes, and one optional source-linked PolyU programme record. Verified programme results are reused up to 90 days and limited results up to 24 hours; users can refresh or delete them. The profile excludes name, personal summary, email, and phone. Optional sunrise/sunset coordinates stay on-device. The profile, programme record, and provider credentials may be protected in the AES-256-GCM local vault. Storage is not used for analytics or advertising.
 
 ## alarms justification
 
@@ -28,7 +28,7 @@ The scripting permission works with the user-triggered activeTab grant to verify
 
 ## Host permission justification
 
-`https://jobboard-sao.polyu.edu.hk/*` is required to inject the assistant into the signed-in PolyU Job Board, read visible job cards and user-selected job details, follow numeric job IDs, show filtering and AI ranking, and revisit the canonical job-list page in a non-active tab for Job Watch. Scheduled collection uses the browser's existing PolyU session, applies locally stored tag/keyword/location rules, stops on sign-in or verification challenges, and never stores PolyU credentials or cookies. `https://api.deepseek.com/*`, `https://api.openai.com/*`, and `https://generativelanguage.googleapis.com/*` are required only for requests to the provider selected and configured by the user: sanitized CV field extraction, consent-gated per-job analysis, natural-language search, and supported source-backed company research. Per-job analysis can be started manually or by an enabled Job Watch schedule, but only while the current versioned job-data consent notice is accepted. All requests use HTTPS.
+`https://jobboard-sao.polyu.edu.hk/*` lets the packaged assistant read signed-in job cards/details, verify numeric job IDs, show ranking, and run user-saved Job Watch tasks in a non-active tab. It reuses the browser-managed session, stops on sign-in or verification challenges, and never stores PolyU credentials or cookies. The DeepSeek, OpenAI, and Gemini API hosts are used only for optional requests to the provider chosen by the user: sanitized CV extraction, consent-gated job analysis, natural-language search, and supported web research. User-started PolyU programme research is available only with OpenAI or Gemini and sends degree, major, department, optional programme code/year, interface language, and an extension-generated official-source search instruction; no CV text, grades, contacts, or SSO data. Job Watch never starts that research. The provider searches public official PolyU sources, so no additional PolyU host permission is requested. All requests use HTTPS.
 
 ## Remote code
 
@@ -36,7 +36,7 @@ Select: **No, I am not using remote code.**
 
 Reason:
 
-All executable JavaScript, dependencies, and the PDF worker are bundled in the uploaded extension package. No JavaScript, WebAssembly, module, or other executable logic is loaded from an external host. Network requests exchange authenticated PolyU page data or JSON/text with a user-selected AI API over HTTPS; responses are treated only as data and are never evaluated or executed as code.
+All executable JavaScript, dependencies, and the PDF worker are bundled in the uploaded extension package. No JavaScript, WebAssembly, module, or other executable logic is loaded from an external host. Network requests exchange authenticated PolyU job-page data or JSON/text with a user-selected AI API over HTTPS. OpenAI or Gemini may search public official PolyU programme pages after a manual user request, but returned links and summaries are treated only as data and are never evaluated or executed as code.
 
 ## Data usage selections
 

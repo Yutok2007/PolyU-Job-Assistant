@@ -4,6 +4,7 @@ import { getPreferences, getStoredState } from "../storage";
 import {
   type JobCategory,
   type JobPosting,
+  type ProgrammeKnowledge,
   type StudentProfile,
 } from "../types";
 import { resolveJobWatchCategories } from "./filters";
@@ -70,6 +71,7 @@ async function collectFromTab(
   tabId: number,
   task: JobWatchTask,
   profile: StudentProfile,
+  programmeKnowledge: ProgrammeKnowledge | undefined,
   detailLimit: number,
   t: JobWatchTranslate,
 ): Promise<JobWatchCollectionResponse> {
@@ -83,6 +85,7 @@ async function collectFromTab(
         limit: task.limit,
         useAiScoring: true,
         profile,
+        programmeKnowledge,
         detailLimit,
         filters: {
           allowedCategories: resolveJobWatchCategories(task.filters, profile.targetJobCategories),
@@ -193,7 +196,14 @@ async function executeJobWatchRun(taskId: string, reason: JobWatchRunReason): Pr
       throw new Error(t("leftJobBoard"));
     }
 
-    const collection = await collectFromTab(tabId, task, profile, preferences.detailAnalysisLimit, t);
+    const collection = await collectFromTab(
+      tabId,
+      task,
+      profile,
+      state.programmeKnowledge,
+      preferences.detailAnalysisLimit,
+      t,
+    );
     if (!collection.ok) throw new Error(collectionError(collection, t));
     if (!collection.complete) {
       throw new Error(collectionError(collection, t));

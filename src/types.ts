@@ -11,10 +11,15 @@ export type CompanyProfileTier =
   | "unknown";
 export type CompanyResearchStatus = "researched" | "limited" | "unsupported" | "failed";
 export type OfficialWebsiteStatus = "verified" | "possible" | "not-found" | "ambiguous" | "search-failed";
+export type ProgrammeIdentityStatus = "exact" | "ambiguous" | "not-found";
+export type ProgrammeResearchStatus = "researched" | "limited";
 
 export interface StudentProfile {
   degree: string;
+  faculty: string;
   major: string;
+  programmeCode: string;
+  programmeAcademicYear: string;
   department: string;
   yearOfStudy: string;
   skills: string[];
@@ -61,6 +66,33 @@ export interface ProviderSettings {
   deepseek: ProviderConfig;
   openai: ProviderConfig;
   gemini: ProviderConfig;
+}
+
+export interface ProgrammeResearchSource {
+  title: string;
+  url: string;
+}
+
+export interface ProgrammeKnowledge {
+  queryKey: string;
+  programmeName: string;
+  programmeCode: string;
+  degreeLevel: string;
+  department: string;
+  academicYear: string;
+  coreDomains: string[];
+  coreSubjects: string[];
+  curriculumExposure: string[];
+  careerAreas: string[];
+  summary: string;
+  confidence: number;
+  identityStatus: ProgrammeIdentityStatus;
+  status: ProgrammeResearchStatus;
+  sources: ProgrammeResearchSource[];
+  provider: AiProvider;
+  language: Language;
+  researchedAt: string;
+  cached?: boolean;
 }
 
 export interface JobPosting {
@@ -193,7 +225,10 @@ export interface CompanyCredibilityResearch {
 
 export const DEFAULT_PROFILE: StudentProfile = {
   degree: "",
+  faculty: "",
   major: "",
+  programmeCode: "",
+  programmeAcademicYear: "",
   department: "",
   yearOfStudy: "",
   skills: [],
