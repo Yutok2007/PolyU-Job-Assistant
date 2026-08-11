@@ -1,7 +1,7 @@
 param(
-  [string]$Version = "1.1.0",
+  [string]$Version = "2.0.0",
   [string]$DistributionDirectory = (Join-Path $PSScriptRoot "..\dist"),
-  [string]$OutputPath = (Join-Path $PSScriptRoot "..\polyu-job-assistant-v1.1.0.zip")
+  [string]$OutputPath = (Join-Path $PSScriptRoot "..\polyu-job-assistant-v2.0.0.zip")
 )
 
 Set-StrictMode -Version Latest
@@ -17,6 +17,11 @@ if (-not (Test-Path -LiteralPath $manifestPath)) {
 $manifest = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json
 if ($manifest.version -ne $Version) {
   throw "Built manifest version '$($manifest.version)' does not match release version '$Version'."
+}
+
+$gmailClientId = [string]$manifest.oauth2.client_id
+if ([string]::IsNullOrWhiteSpace($gmailClientId) -or $gmailClientId.StartsWith("000000000000-")) {
+  throw "Gmail OAuth is not configured. Set POLYU_GMAIL_OAUTH_CLIENT_ID, rebuild, and then package v$Version."
 }
 
 $outputFullPath = [System.IO.Path]::GetFullPath($OutputPath)

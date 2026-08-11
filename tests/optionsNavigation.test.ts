@@ -42,7 +42,7 @@ describe("options deep-link navigation", () => {
       version: "1.1.0",
     }));
 
-    expect(html).toContain("mailto:chenyutian423@gmail.com?subject=PolyU%20Job%20Assistant%20feedback");
+    expect(html).toContain("https://github.com/yutok0423gh/PolyU-Job-Assistant/issues/new");
     expect(html).toContain('href="https://github.com/yutok0423gh/PolyU-Job-Assistant"');
     expect(html).toContain("github.com/yutok0423gh/PolyU-Job-Assistant");
   });

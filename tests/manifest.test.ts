@@ -9,6 +9,7 @@ interface ExtensionManifest {
   permissions: string[];
   host_permissions: string[];
   content_scripts: Array<{ matches: string[]; js: string[]; run_at: string }>;
+  oauth2: { client_id: string; scopes: string[] };
 }
 
 const manifest = JSON.parse(
@@ -18,7 +19,7 @@ const manifest = JSON.parse(
 describe("authenticated Job Board manifest access", () => {
   it("injects the assistant on every HTTPS Job Board route after login", () => {
     expect(manifest.manifest_version).toBe(3);
-    expect(manifest.version).toBe("1.1.0");
+    expect(manifest.version).toBe("2.0.0");
     expect(manifest.host_permissions).toContain("https://jobboard-sao.polyu.edu.hk/*");
     expect(manifest.content_scripts).toContainEqual({
       matches: ["https://jobboard-sao.polyu.edu.hk/*"],
@@ -38,6 +39,13 @@ describe("authenticated Job Board manifest access", () => {
     expect(manifest.permissions).not.toContain("cookies");
     expect(manifest.permissions).not.toContain("history");
     expect(manifest.permissions).not.toContain("geolocation");
+  });
+
+  it("uses the least-privilege Gmail send scope for optional email delivery", () => {
+    expect(manifest.permissions).toContain("identity");
+    expect(manifest.host_permissions).toContain("https://gmail.googleapis.com/*");
+    expect(manifest.oauth2.scopes).toEqual(["https://www.googleapis.com/auth/gmail.send"]);
+    expect(manifest.oauth2.client_id).toContain(".apps.googleusercontent.com");
   });
 
   it("packages the required Chrome Web Store icon", () => {

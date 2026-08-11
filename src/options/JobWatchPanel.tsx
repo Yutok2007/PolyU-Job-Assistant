@@ -4,6 +4,13 @@ import { createTranslator, jobCategoryLabel } from "../i18n";
 import { polyuApplyByEmailUrl } from "../polyuJobUrls";
 import { downloadJobWatchFile, jobWatchCsv, jobWatchJson, jobWatchMarkdown } from "../jobWatch/export";
 import { createJobWatchTranslator } from "../jobWatch/i18n";
+import {
+  connectGmail,
+  disconnectGmail,
+  getGmailConnection,
+  isValidEmailAddress,
+  sendJobWatchTestEmail,
+} from "../jobWatch/email";
 import { rankJobWatchResults, topRankedJobWatchResultIds } from "../jobWatch/ranking";
 import { nextWatchRun, normalizeWatchLimit } from "../jobWatch/schedule";
 import {
@@ -11,15 +18,20 @@ import {
   POLYU_JOB_LIST_URL,
   clearJobWatchDraft,
   createJobWatchTask,
+  DEFAULT_JOB_WATCH_EMAIL_SETTINGS,
+  getJobWatchEmailSettings,
   deleteJobWatchTask,
   getJobWatchDraft,
   getJobWatchResults,
   getJobWatchTasks,
   updateJobWatchResults,
+  saveJobWatchEmailSettings,
   upsertJobWatchTask,
 } from "../jobWatch/storage";
 import type {
   JobWatchFrequency,
+  JobWatchEmailConnection,
+  JobWatchEmailSettings,
   JobWatchResult,
   JobWatchResultStatus,
   JobWatchRunResponse,
@@ -92,16 +104,24 @@ export function JobWatchPanel({
   const [customSelectionCount, setCustomSelectionCount] = useState("10");
   const [batchStatus, setBatchStatus] = useState<JobWatchResultStatus>("saved");
   const [exportSelectedOnly, setExportSelectedOnly] = useState(false);
+  const [emailSettings, setEmailSettings] = useState<JobWatchEmailSettings>({ ...DEFAULT_JOB_WATCH_EMAIL_SETTINGS });
+  const [emailConnection, setEmailConnection] = useState<JobWatchEmailConnection>({ configured: false, connected: false });
+  const [emailBusy, setEmailBusy] = useState(false);
+  const [emailNotice, setEmailNotice] = useState("");
 
   async function reload(preferDraft = false): Promise<void> {
-    const [nextTasks, nextResults, draft] = await Promise.all([
+    const [nextTasks, nextResults, draft, nextEmailSettings, nextEmailConnection] = await Promise.all([
       getJobWatchTasks(),
       getJobWatchResults(),
       getJobWatchDraft(),
+      getJobWatchEmailSettings(),
+      getGmailConnection(),
     ]);
     setTasks(nextTasks);
     setResults(nextResults);
     setHasDraft(Boolean(draft));
+    setEmailSettings(nextEmailSettings);
+    setEmailConnection(nextEmailConnection);
     if (draft && (preferDraft || (!form.id && !form.name))) {
       setForm((current) => ({
         ...current,
@@ -309,6 +329,70 @@ export function JobWatchPanel({
     }
   }
 
+  async function saveEmailSettings(): Promise<void> {
+    setEmailNotice("");
+    if (emailSettings.enabled && !emailConnection.connected) {
+      setEmailNotice(t("emailConnectionRequired"));
+      return;
+    }
+    if ((emailSettings.enabled || emailSettings.consentAccepted) && !isValidEmailAddress(emailSettings.recipient)) {
+      setEmailNotice(t("emailInvalidRecipient"));
+      return;
+    }
+    if (emailSettings.enabled && !emailSettings.consentAccepted) {
+      setEmailNotice(t("emailConsentRequired"));
+      return;
+    }
+    const savedSettings = await saveJobWatchEmailSettings(emailSettings);
+    setEmailSettings(savedSettings);
+    setEmailNotice(t("emailSettingsSaved"));
+  }
+
+  async function handleConnectGmail(): Promise<void> {
+    setEmailBusy(true);
+    setEmailNotice("");
+    try {
+      const connection = await connectGmail();
+      setEmailConnection(connection);
+      setEmailNotice(t("emailConnected"));
+    } catch (error) {
+      setEmailNotice(error instanceof Error ? error.message : t("emailConnectionRequired"));
+    } finally {
+      setEmailBusy(false);
+    }
+  }
+
+  async function handleDisconnectGmail(): Promise<void> {
+    setEmailBusy(true);
+    setEmailNotice("");
+    try {
+      const connection = await disconnectGmail();
+      setEmailConnection(connection);
+      setEmailSettings((current) => ({ ...current, enabled: false, connectedAt: undefined }));
+      setEmailNotice(t("emailDisconnected"));
+    } finally {
+      setEmailBusy(false);
+    }
+  }
+
+  async function handleTestEmail(): Promise<void> {
+    setEmailBusy(true);
+    setEmailNotice("");
+    try {
+      if (!emailConnection.connected) throw new Error(t("emailConnectionRequired"));
+      if (!emailSettings.consentAccepted) throw new Error(t("emailConsentRequired"));
+      if (!isValidEmailAddress(emailSettings.recipient)) throw new Error(t("emailInvalidRecipient"));
+      await saveJobWatchEmailSettings(emailSettings);
+      await sendJobWatchTestEmail(language);
+      setEmailNotice(t("emailTestSent"));
+      await reload();
+    } catch (error) {
+      setEmailNotice(error instanceof Error ? error.message : t("emailDeliveryFailed", { error: "Unknown error" }));
+    } finally {
+      setEmailBusy(false);
+    }
+  }
+
   return (
     <div className="job-watch">
       <section className="watch-hero">
@@ -482,6 +566,7 @@ export function JobWatchPanel({
                   <span>{task.frequency === "daily" ? t("daily") : `${t("weekly")} · ${t(WEEKDAYS[task.weekday])}`} · {task.time}</span>
                   <span>{t("lastRun")}: {formatDateTime(task.lastRunAt)}</span>
                   {task.lastResultCount !== undefined && <span>{t("foundSummary", { total: task.lastResultCount, newCount: task.lastNewCount || 0 })}</span>}
+                  {task.lastEmailState === "sent" && <span>{t("emailDeliverySent", { count: task.lastEmailCount || 0 })}</span>}
                 </div>
                 {task.lastError && <p className="watch-task-error">{taskErrorLabel(task.lastError)}</p>}
                 <div className="watch-task-actions">
@@ -497,6 +582,100 @@ export function JobWatchPanel({
             ))}
           </div>
         )}
+      </section>
+
+      <section className="watch-email">
+        <div className="watch-section-head">
+          <div>
+            <p className="watch-kicker">Delivery · Gmail</p>
+            <h3>{t("emailTitle")}</h3>
+            <p>{t("emailDescription")}</p>
+          </div>
+          <span className={`watch-email-state ${emailConnection.connected ? "connected" : ""}`}>
+            {emailConnection.connected ? t("gmailConnected") : t("gmailDisconnected")}
+          </span>
+        </div>
+
+        {!emailConnection.configured && (
+          <div className="watch-email-setup" role="status">
+            <strong>{t("oauthNotConfigured")}</strong>
+            <span>{t("oauthSetupHelp")}</span>
+            <a href="https://console.cloud.google.com/apis/credentials" target="_blank" rel="noreferrer">{t("oauthSetupLink")} →</a>
+          </div>
+        )}
+
+        <div className="watch-email-grid">
+          <label className="field watch-email-recipient">
+            <span className="field-label">{t("emailRecipient")}</span>
+            <input
+              type="email"
+              inputMode="email"
+              autoComplete="email"
+              value={emailSettings.recipient}
+              placeholder="student@example.com"
+              onChange={(event) => setEmailSettings({ ...emailSettings, recipient: event.target.value })}
+            />
+            <span className="help">{t("emailRecipientHelp")}</span>
+          </label>
+          <label className="field">
+            <span className="field-label">{t("emailMinimumScore")}</span>
+            <input
+              type="number"
+              min="0"
+              max="100"
+              value={emailSettings.minimumScore}
+              onChange={(event) => setEmailSettings({ ...emailSettings, minimumScore: Number(event.target.value) })}
+            />
+            <span className="help">{t("emailMinimumScoreHelp")}</span>
+          </label>
+          <label className="field">
+            <span className="field-label">{t("emailMaximumJobs")}</span>
+            <input
+              type="number"
+              min="1"
+              max="30"
+              value={emailSettings.maximumJobs}
+              onChange={(event) => setEmailSettings({ ...emailSettings, maximumJobs: Number(event.target.value) })}
+            />
+            <span className="help">{t("emailMaximumJobsHelp")}</span>
+          </label>
+          <div className="watch-email-connection-actions">
+            {emailConnection.connected ? (
+              <button className="button secondary-button" type="button" disabled={emailBusy} onClick={() => void handleDisconnectGmail()}>{t("disconnectGmail")}</button>
+            ) : (
+              <button className="button" type="button" disabled={emailBusy || !emailConnection.configured} onClick={() => void handleConnectGmail()}>{t("connectGmail")}</button>
+            )}
+            <button className="button secondary-button" type="button" disabled={emailBusy || !emailConnection.connected} onClick={() => void handleTestEmail()}>{t("sendTestEmail")}</button>
+          </div>
+        </div>
+
+        <div className="watch-email-consent">
+          <label className="watch-check">
+            <input
+              type="checkbox"
+              checked={emailSettings.consentAccepted}
+              onChange={(event) => setEmailSettings({
+                ...emailSettings,
+                consentAccepted: event.target.checked,
+                enabled: event.target.checked ? emailSettings.enabled : false,
+              })}
+            />
+            <span>{t("emailConsent")}</span>
+          </label>
+          <label className="watch-check watch-email-enable">
+            <input
+              type="checkbox"
+              checked={emailSettings.enabled}
+              disabled={!emailSettings.consentAccepted || !emailConnection.connected}
+              onChange={(event) => setEmailSettings({ ...emailSettings, enabled: event.target.checked })}
+            />
+            <span><strong>{t("enableEmail")}</strong><small>{t("emailNewOnly")}</small></span>
+          </label>
+        </div>
+        <div className="watch-email-footer">
+          <span className="watch-email-notice" role="status">{emailNotice}</span>
+          <button className="button" type="button" disabled={emailBusy} onClick={() => void saveEmailSettings()}>{t("saveEmailSettings")}</button>
+        </div>
       </section>
 
       <section className="watch-results">

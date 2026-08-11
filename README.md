@@ -22,7 +22,7 @@ A local-first Chrome extension that extracts credible job postings from the Poly
 - Strict authenticated detail crawling with numeric-ID/title verification, two direct-fetch attempts, and a same-origin dynamically rendered fallback before AI scoring
 - Configurable Top 20, Top 50, Top 100, or custom multi-page title scan (Top 100 by default), followed by a configurable detail/AI candidate cap (40 by default)
 - Draggable Job Assistant launcher with a locally persisted, viewport-safe position
-- Experimental Job Watch tasks that revisit a user-saved PolyU search daily or weekly in a non-active tab, deduplicate results locally, notify on new jobs, and export CSV, JSON, or Markdown
+- Experimental Job Watch tasks that revisit a user-saved PolyU search daily or weekly in a non-active tab, deduplicate results locally, notify on new jobs, optionally send consent-gated Gmail summaries, and export CSV, JSON, or Markdown
 - Visible five-part score breakdown; the total is always calculated from the disclosed weights
 - Separate company profile labels (established enterprise, established technology, growth-stage, small/local, or limited public evidence), evidence confidence, and clickable sources
 - Confidence-weighted company ranking adjustment capped at ±10 points; no sources means no adjustment, and limited evidence is never treated as proof that a company is untrustworthy
@@ -47,6 +47,15 @@ pnpm build
 ```
 
 The unpacked extension is written to `dist/`. In Chrome, open `chrome://extensions`, enable Developer mode, choose **Load unpacked**, and select that folder.
+
+Optional Gmail delivery requires a Google Cloud OAuth client of type **Chrome Extension**, the Gmail API, and the `gmail.send` scope. The checked-in manifest contains the public OAuth client ID and Chrome Web Store public key required to keep the published extension ID stable. These values identify the application and are not secrets. A different deployment can override the OAuth client ID during its build:
+
+```powershell
+$env:POLYU_GMAIL_OAUTH_CLIENT_ID="123456789-your-client.apps.googleusercontent.com"
+pnpm build
+```
+
+The OAuth client must remain tied to the final extension ID and its Google OAuth consent screen must be configured. No OAuth client secret belongs in this repository or extension package.
 
 ## First use
 
@@ -111,7 +120,9 @@ At run time, the extension creates a non-active tab for the exact saved URL and 
 
 Verified results are deduplicated using the numeric PolyU job ID when available, with a normalized title/company/location/URL fallback. Old local-rule scores are removed during migration. The local list displays and sorts only the final AI ranking score (the fixed-weight AI profile match plus any confidence-limited company adjustment); jobs not yet analyzed are marked as awaiting AI. The list supports new, seen, saved, applied, and ignored states, local notes, task/status/date filters, batch status changes, original-page links, and UTF-8 CSV, JSON, or Markdown downloads. At most 2,000 recent result records are retained in `chrome.storage.local`.
 
-An enabled scheduled run first filters titles locally, verifies the shortlisted authenticated detail pages, and then sends one verified job per request to the selected AI provider. It runs only while the current job-data consent notice is accepted; otherwise the task is marked as needing attention. Company names and rough locations are additionally sent only when company web research is enabled. Chrome must be running, alarms do not wake a sleeping or powered-off device, and provider requests may incur the user's own API charges. Email summaries are not included in this version.
+An enabled scheduled run first filters titles locally, verifies the shortlisted authenticated detail pages, and then sends one verified job per request to the selected AI provider. It runs only while the current job-data consent notice is accepted; otherwise the task is marked as needing attention. Company names and rough locations are additionally sent only when company web research is enabled. Chrome must be running, alarms do not wake a sleeping or powered-off device, and provider requests may incur the user's own API charges.
+
+Automatic email is a separate opt-in. The user must connect Gmail through Chrome Identity, enter a recipient, accept the Gmail-delivery notice, and enable delivery. After a run, only newly discovered results with completed final AI scores at or above the saved threshold are eligible. The extension sends one HTML summary containing up to 30 top-ranked jobs through Gmail API and records bounded local receipts to prevent repeated delivery. It requests only `gmail.send`, does not store the Gmail password or OAuth access token, and never submits a job application. A mail failure is shown separately and does not delete a successfully collected local result.
 
 Job Watch may use a still-fresh, exact programme record that the user previously researched, but a schedule never initiates or refreshes programme research and never sends programme fields solely for that purpose.
 
