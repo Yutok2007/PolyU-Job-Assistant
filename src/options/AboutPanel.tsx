@@ -113,7 +113,9 @@ export function AboutPanel({ language, version, onOpenWelcome = () => undefined 
           </button>
           <a
             className="about-support-link primary"
-            href="mailto:chenyutian423@gmail.com?subject=PolyU%20Job%20Assistant%20feedback"
+            href="https://github.com/yutok0423gh/PolyU-Job-Assistant/issues/new"
+            target="_blank"
+            rel="noreferrer"
           >
             <span aria-hidden="true">＠</span>
             <strong>{t("supportEmail")}</strong>

@@ -1,8 +1,46 @@
+# PolyU Job Assistant v2.0.0
+
+> **Independent and unofficial / 獨立開發、非官方產品**
+>
+> PolyU Job Assistant is independently developed and is not affiliated with, endorsed by, or operated by The Hong Kong Polytechnic University.
+
+## English
+
+### Optional Gmail delivery for new Job Watch matches
+
+Version 2.0.0 adds consent-gated email summaries without adding a developer-operated server. Users connect Gmail through Chrome Identity, choose a recipient, minimum final AI score, and maximum jobs per message, then enable delivery.
+
+- Send only newly discovered jobs with completed final AI scores at or above the saved threshold.
+- Sort the email by the same final AI ranking used by the local Job Watch list.
+- Keep bounded local delivery receipts so the same result is not emailed repeatedly for one watch.
+- Request only the Gmail `gmail.send` OAuth scope; never store a Gmail password or OAuth access token.
+- Keep collection results when email delivery fails, and show the email problem separately.
+- Require a separate, revocable Gmail data-transfer consent in addition to the existing AI job-data notice.
+
+Gmail delivery uses a publisher-configured Google Cloud OAuth client tied to the final Chrome extension ID. The checked-in manifest contains the public OAuth client ID and Chrome Web Store public key required for this release; it contains no OAuth client secret. Gmail API access and any required public OAuth verification remain external release prerequisites.
+
+## 繁體中文
+
+### 為 Job Watch 新增職位提供可選 Gmail 推送
+
+v2.0.0 加入需另行同意的電郵摘要，毋須開發者營運後端。使用者透過 Chrome Identity 連接 Gmail，設定收件電郵、最低最終 AI 評分及每封電郵最多職位數，然後自行啟用。
+
+- 只傳送本次新增、已有完整最終 AI 評分且達到門檻的職位。
+- 電郵使用與本機 Job Watch 清單相同的最終 AI 排名順序。
+- 在本機保存有上限的投遞回執，避免同一追蹤重複傳送同一結果。
+- 只要求 Gmail `gmail.send` OAuth 範圍；不儲存 Gmail 密碼或 OAuth 存取權杖。
+- 電郵失敗不會刪除已成功擷取的本機職位，並會獨立顯示錯誤。
+- 除現有 AI 職位資料聲明外，另設可撤回的 Gmail 資料傳送同意。
+
+Gmail 推送需要發布者建立並綁定最終 Chrome 擴充功能 ID 的 Google Cloud OAuth 用戶端。原始碼中的 OAuth ID 只是無法運作的佔位符；測試或發布前必須使用 `POLYU_GMAIL_OAUTH_CLIENT_ID` 建置。Gmail API 啟用及公開 OAuth 驗證仍屬外部發布前置條件。
+
+---
+
 # PolyU Job Assistant v1.1.0
 
 > **Independent and unofficial / 獨立開發、非官方產品**
 >
-> PolyU Job Assistant is independently developed by Yutok0423 and is not affiliated with, endorsed by, or operated by The Hong Kong Polytechnic University.
+> PolyU Job Assistant is independently developed and is not affiliated with, endorsed by, or operated by The Hong Kong Polytechnic University.
 
 ## English
 
@@ -64,7 +102,7 @@ v1.1.0 改善英文、簡體中文、繁體中文及常見學科別名之間的�
 
 > **Independent and unofficial / 獨立開發、非官方產品**
 >
-> PolyU Job Assistant is independently developed by Yutok0423 and is not affiliated with, endorsed by, or operated by The Hong Kong Polytechnic University.
+> PolyU Job Assistant is independently developed and is not affiliated with, endorsed by, or operated by The Hong Kong Polytechnic University.
 
 ## English
 

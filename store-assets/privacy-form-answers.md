@@ -1,14 +1,18 @@
 # Chrome Web Store privacy form answers
 
-These answers describe the current local build as of August 3, 2026. Recheck the final packaged version and public policy before submission.
+These answers describe the v2.0.0 local build as of August 11, 2026. Recheck the final packaged version, injected Gmail OAuth client ID, OAuth consent-screen status, and public policy before submission.
 
 ## Single purpose description
 
-PolyU Job Intelligence Assistant has one purpose: to help signed-in PolyU students find, review, and track better-fit opportunities on the PolyU Job Board. It compares visible listings with a user-managed profile and provides explainable filtering, ranking, saved-search monitoring, and optional AI analysis. CV import, multilingual concept matching, job-type filters, Job Watch, exports, source-backed company research, and user-started research of official PolyU programme pages directly support this purpose. It does not submit applications, read PolyU passwords, track unrelated browsing, send email, or display advertising.
+PolyU Job Intelligence Assistant has one purpose: to help signed-in PolyU students find, review, and track better-fit opportunities on the PolyU Job Board. It compares visible listings with a user-managed profile and provides explainable filtering, ranking, saved-search monitoring, optional AI analysis, and optional Gmail summaries of newly matched jobs. CV import, multilingual concept matching, job-type filters, Job Watch, exports, source-backed company research, and user-started research of official PolyU programme pages directly support this purpose. It does not submit applications, read PolyU passwords, track unrelated browsing, or display advertising.
 
 ## storage justification
 
-The storage permission keeps the matching profile (degree, faculty or independent school, academic unit, major, optional programme code/year, education, skills, internship experience, interests, locations, and availability), preferences, language/theme, scan limits, widget position, consent, and provider settings between sessions. It also stores user-supplied API keys, company-research cache entries, Job Watch schedules/results/statuses/notes, and one optional source-linked PolyU programme record. Verified programme results are reused up to 90 days and limited results up to 24 hours; users can refresh or delete them. The profile excludes name, personal summary, email, and phone. Optional sunrise/sunset coordinates stay on-device. The profile, programme record, and provider credentials may be protected in the AES-256-GCM local vault. Storage is not used for analytics or advertising.
+The storage permission keeps the matching profile (degree, faculty or independent school, academic unit, major, optional programme code/year, education, skills, internship experience, interests, locations, and availability), preferences, language/theme, scan limits, widget position, consent, and provider settings between sessions. It also stores user-supplied API keys, company-research cache entries, Job Watch schedules/results/statuses/notes, one optional source-linked PolyU programme record, and optional Gmail-delivery settings: recipient address, score threshold, message limit, consent, connection time, and bounded anti-duplicate receipts. Gmail passwords and OAuth access tokens are not stored. The profile excludes name, personal summary, email, and phone. Optional sunrise/sunset coordinates stay on-device. The profile, programme record, and provider credentials may be protected in the AES-256-GCM local vault. Storage is not used for analytics or advertising.
+
+## identity justification
+
+The identity permission is used only for the optional Gmail notification feature. After the user clicks Connect Gmail, Chrome displays Google's authorization flow for the extension's configured OAuth client and the single `gmail.send` scope. The extension uses the returned access token only to send user-requested Job Watch summaries through Gmail API. Chrome manages authorization caching; the extension does not store Gmail passwords or OAuth access tokens. Disconnecting disables email delivery and clears extension-cached authorization tokens. Identity is not used for PolyU sign-in, tracking, advertising, or account profiling.
 
 ## alarms justification
 
@@ -28,7 +32,7 @@ The scripting permission works with the user-triggered activeTab grant to verify
 
 ## Host permission justification
 
-`https://jobboard-sao.polyu.edu.hk/*` lets the packaged assistant read signed-in job cards/details, verify numeric job IDs, show ranking, and run user-saved Job Watch tasks in a non-active tab. It reuses the browser-managed session, stops on sign-in or verification challenges, and never stores PolyU credentials or cookies. The DeepSeek, OpenAI, and Gemini API hosts are used only for optional requests to the provider chosen by the user: sanitized CV extraction, consent-gated job analysis, natural-language search, and supported web research. User-started PolyU programme research is available only with OpenAI or Gemini and sends degree, major, department, optional programme code/year, interface language, and an extension-generated official-source search instruction; no CV text, grades, contacts, or SSO data. Job Watch never starts that research. The provider searches public official PolyU sources, so no additional PolyU host permission is requested. All requests use HTTPS.
+`https://jobboard-sao.polyu.edu.hk/*` lets the packaged assistant read signed-in job cards/details, verify numeric job IDs, show ranking, and run user-saved Job Watch tasks in a non-active tab. It reuses the browser-managed session, stops on sign-in or verification challenges, and never stores PolyU credentials or cookies. The DeepSeek, OpenAI, and Gemini API hosts are used only for optional requests to the provider chosen by the user: sanitized CV extraction, consent-gated job analysis, natural-language search, and supported web research. User-started PolyU programme research is available only with OpenAI or Gemini. `https://gmail.googleapis.com/*` is used only after separate Gmail OAuth connection and consent to send a summary of newly matched jobs to the recipient configured by the user. The Gmail request contains the recipient address and selected job-summary fields; it never contains PolyU credentials, CV text, API keys, or SSO data. All requests use HTTPS.
 
 ## Remote code
 
@@ -36,7 +40,7 @@ Select: **No, I am not using remote code.**
 
 Reason:
 
-All executable JavaScript, dependencies, and the PDF worker are bundled in the uploaded extension package. No JavaScript, WebAssembly, module, or other executable logic is loaded from an external host. Network requests exchange authenticated PolyU job-page data or JSON/text with a user-selected AI API over HTTPS. OpenAI or Gemini may search public official PolyU programme pages after a manual user request, but returned links and summaries are treated only as data and are never evaluated or executed as code.
+All executable JavaScript, dependencies, and the PDF worker are bundled in the uploaded extension package. No JavaScript, WebAssembly, module, or other executable logic is loaded from an external host. Network requests exchange authenticated PolyU job-page data or JSON/text with a user-selected AI API over HTTPS. OpenAI or Gemini may search public official PolyU programme pages after a manual user request, and the optional Gmail feature may submit an RFC 2822 message payload to Gmail API after separate consent. Returned links, summaries, and Gmail API responses are treated only as data and are never evaluated or executed as code.
 
 ## Data usage selections
 
@@ -44,6 +48,7 @@ Select:
 
 - Personally identifiable information
 - Authentication information
+- Personal communications
 - Location
 - Web history
 - Website content
@@ -52,7 +57,6 @@ Do not select:
 
 - Health information
 - Financial and payment information
-- Personal communications
 - User activity
 
 Clarification: "Web history" is selected conservatively because the extension reads and locally saves user-selected PolyU search URLs and numeric job URLs needed for matching and Job Watch. It does not request the Chrome history permission, build a general browsing-history list, or monitor other sites.

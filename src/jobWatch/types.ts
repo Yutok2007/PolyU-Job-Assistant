@@ -4,6 +4,7 @@ export type JobWatchFrequency = "daily" | "weekly";
 export type JobWatchRunState = "idle" | "running" | "success" | "attention";
 export type JobWatchResultStatus = "new" | "seen" | "saved" | "applied" | "ignored";
 export type JobWatchRunReason = "scheduled" | "catch-up" | "manual";
+export type JobWatchEmailState = "idle" | "sent" | "skipped" | "attention";
 
 export interface JobWatchFilters {
   useProfileCategories: boolean;
@@ -34,6 +35,33 @@ export interface JobWatchTask {
   lastError?: string;
   lastResultCount?: number;
   lastNewCount?: number;
+  lastEmailState?: JobWatchEmailState;
+  lastEmailSentAt?: number;
+  lastEmailCount?: number;
+  lastEmailError?: string;
+}
+
+export interface JobWatchEmailSettings {
+  enabled: boolean;
+  consentAccepted: boolean;
+  recipient: string;
+  minimumScore: number;
+  maximumJobs: number;
+  connectedAt?: number;
+  lastTestSentAt?: number;
+}
+
+export interface JobWatchEmailReceipt {
+  id: string;
+  taskId: string;
+  resultIds: string[];
+  messageId: string;
+  sentAt: number;
+}
+
+export interface JobWatchEmailConnection {
+  configured: boolean;
+  connected: boolean;
 }
 
 export interface JobWatchResult {
@@ -103,4 +131,5 @@ export interface JobWatchRunResponse {
 }
 
 export const JOB_WATCH_RESULT_LIMIT = 2_000;
+export const JOB_WATCH_EMAIL_RECEIPT_LIMIT = 500;
 export const JOB_WATCH_ALARM_PREFIX = "pjia-job-watch:";

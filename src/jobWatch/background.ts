@@ -8,6 +8,7 @@ import {
   type StudentProfile,
 } from "../types";
 import { resolveJobWatchCategories } from "./filters";
+import { maybeSendJobWatchEmail } from "./email";
 import { createJobWatchTranslator, type JobWatchTranslate } from "./i18n";
 import { isMissedWatchRun, nextWatchRun } from "./schedule";
 import {
@@ -232,19 +233,37 @@ async function executeJobWatchRun(taskId: string, reason: JobWatchRunReason): Pr
         .filter(Boolean)
         .join(" ");
     }
+    let emailState: JobWatchTask["lastEmailState"] = "skipped";
+    let emailCount = 0;
+    let emailSentAt: number | undefined;
+    let emailError = "";
+    try {
+      const delivery = await maybeSendJobWatchEmail(task, merged.newResults, language);
+      emailState = delivery.state;
+      emailCount = delivery.count;
+      emailSentAt = delivery.sentAt;
+    } catch (error) {
+      emailState = "attention";
+      emailError = t("emailDeliveryFailed", { error: messageOf(error) });
+    }
+    const attentionWarning = [analysisWarning, emailError].filter(Boolean).join(" ");
     const now = Date.now();
     task = await updateTask(task.id, (current) => ({
       ...current,
       lastRunAt: now,
       nextRunAt: current.paused ? undefined : nextWatchRun(current, now + 1_000),
-      lastState: analysisWarning ? "attention" : "success",
-      lastError: analysisWarning || undefined,
+      lastState: attentionWarning ? "attention" : "success",
+      lastError: attentionWarning || undefined,
       lastResultCount: jobs.length,
       lastNewCount: merged.newCount,
+      lastEmailState: emailState,
+      lastEmailSentAt: emailSentAt || current.lastEmailSentAt,
+      lastEmailCount: emailCount,
+      lastEmailError: emailError || undefined,
       updatedAt: now,
     }));
-    if (analysisWarning) {
-      await notifyAttention(task, analysisWarning, t).catch(() => undefined);
+    if (attentionWarning) {
+      await notifyAttention(task, attentionWarning, t).catch(() => undefined);
     } else {
       await notifySuccess(task, jobs.length, merged.newCount, t).catch(() => undefined);
     }

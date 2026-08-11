@@ -3,8 +3,11 @@ import type { JobPosting, RankedJob } from "../types";
 import { DEFAULT_JOB_WATCH_FILTERS, normalizeJobWatchFilters } from "./filters";
 import { nextWatchRun, normalizeWatchLimit, normalizeWatchTime, normalizeWatchWeekday } from "./schedule";
 import {
+  JOB_WATCH_EMAIL_RECEIPT_LIMIT,
   JOB_WATCH_RESULT_LIMIT,
   type JobWatchDraft,
+  type JobWatchEmailReceipt,
+  type JobWatchEmailSettings,
   type JobWatchResult,
   type JobWatchResultStatus,
   type JobWatchTask,
@@ -13,7 +16,17 @@ import {
 const TASKS_KEY = "jobWatchTasksV1";
 const RESULTS_KEY = "jobWatchResultsV1";
 const DRAFT_KEY = "jobWatchDraftV1";
+const EMAIL_SETTINGS_KEY = "jobWatchEmailSettingsV1";
+const EMAIL_RECEIPTS_KEY = "jobWatchEmailReceiptsV1";
 export const POLYU_JOB_LIST_URL = "https://jobboard-sao.polyu.edu.hk/job-posts";
+
+export const DEFAULT_JOB_WATCH_EMAIL_SETTINGS: JobWatchEmailSettings = {
+  enabled: false,
+  consentAccepted: false,
+  recipient: "",
+  minimumScore: 70,
+  maximumJobs: 10,
+};
 
 function uniqueId(prefix: string): string {
   const random = crypto.getRandomValues(new Uint32Array(2));
@@ -80,6 +93,12 @@ function normalizeTask(value: Partial<JobWatchTask>): JobWatchTask | null {
     lastError: typeof value.lastError === "string" ? value.lastError.slice(0, 500) : undefined,
     lastResultCount: Number.isFinite(value.lastResultCount) ? Number(value.lastResultCount) : undefined,
     lastNewCount: Number.isFinite(value.lastNewCount) ? Number(value.lastNewCount) : undefined,
+    lastEmailState: value.lastEmailState === "sent" || value.lastEmailState === "skipped" || value.lastEmailState === "attention"
+      ? value.lastEmailState
+      : "idle",
+    lastEmailSentAt: Number.isFinite(value.lastEmailSentAt) ? Number(value.lastEmailSentAt) : undefined,
+    lastEmailCount: Number.isFinite(value.lastEmailCount) ? Number(value.lastEmailCount) : undefined,
+    lastEmailError: typeof value.lastEmailError === "string" ? value.lastEmailError.slice(0, 500) : undefined,
   };
   if (!task.nextRunAt) task.nextRunAt = nextWatchRun(task);
   return task;
@@ -147,6 +166,65 @@ export async function saveJobWatchResults(results: JobWatchResult[]): Promise<vo
   await chrome.storage.local.set({ [RESULTS_KEY]: bounded });
 }
 
+function normalizeEmailSettings(value?: Partial<JobWatchEmailSettings>): JobWatchEmailSettings {
+  const minimumScore = Number(value?.minimumScore);
+  const maximumJobs = Number(value?.maximumJobs);
+  return {
+    enabled: value?.enabled === true,
+    consentAccepted: value?.consentAccepted === true,
+    recipient: typeof value?.recipient === "string" ? value.recipient.trim().slice(0, 254) : "",
+    minimumScore: Number.isFinite(minimumScore) ? Math.max(0, Math.min(100, Math.round(minimumScore))) : 70,
+    maximumJobs: Number.isFinite(maximumJobs) ? Math.max(1, Math.min(30, Math.round(maximumJobs))) : 10,
+    connectedAt: Number.isFinite(value?.connectedAt) ? Number(value?.connectedAt) : undefined,
+    lastTestSentAt: Number.isFinite(value?.lastTestSentAt) ? Number(value?.lastTestSentAt) : undefined,
+  };
+}
+
+export async function getJobWatchEmailSettings(): Promise<JobWatchEmailSettings> {
+  const stored = await chrome.storage.local.get(EMAIL_SETTINGS_KEY);
+  const raw = stored[EMAIL_SETTINGS_KEY] as Partial<JobWatchEmailSettings> | undefined;
+  const normalized = normalizeEmailSettings(raw);
+  if (JSON.stringify(raw || {}) !== JSON.stringify(normalized)) {
+    await chrome.storage.local.set({ [EMAIL_SETTINGS_KEY]: normalized });
+  }
+  return normalized;
+}
+
+export async function saveJobWatchEmailSettings(
+  settings: JobWatchEmailSettings,
+): Promise<JobWatchEmailSettings> {
+  const normalized = normalizeEmailSettings(settings);
+  await chrome.storage.local.set({ [EMAIL_SETTINGS_KEY]: normalized });
+  return normalized;
+}
+
+export async function getJobWatchEmailReceipts(): Promise<JobWatchEmailReceipt[]> {
+  const stored = await chrome.storage.local.get(EMAIL_RECEIPTS_KEY);
+  const values = Array.isArray(stored[EMAIL_RECEIPTS_KEY])
+    ? stored[EMAIL_RECEIPTS_KEY] as Partial<JobWatchEmailReceipt>[]
+    : [];
+  return values.flatMap((value): JobWatchEmailReceipt[] => {
+    if (!value.id || !value.taskId || !value.messageId || !Number.isFinite(value.sentAt)) return [];
+    return [{
+      id: value.id,
+      taskId: value.taskId,
+      resultIds: Array.isArray(value.resultIds)
+        ? value.resultIds.filter((item): item is string => typeof item === "string").slice(0, 30)
+        : [],
+      messageId: value.messageId,
+      sentAt: Number(value.sentAt),
+    }];
+  });
+}
+
+export async function saveJobWatchEmailReceipt(receipt: JobWatchEmailReceipt): Promise<void> {
+  const current = await getJobWatchEmailReceipts();
+  const next = [receipt, ...current.filter((item) => item.id !== receipt.id)]
+    .sort((a, b) => b.sentAt - a.sentAt)
+    .slice(0, JOB_WATCH_EMAIL_RECEIPT_LIMIT);
+  await chrome.storage.local.set({ [EMAIL_RECEIPTS_KEY]: next });
+}
+
 function normalizeIdentityPart(value: string | undefined): string {
   return (value || "").normalize("NFKC").toLocaleLowerCase().replace(/[^\p{L}\p{N}]+/gu, " ").trim();
 }
@@ -182,14 +260,17 @@ export async function mergeJobWatchRun(
     aiAnalysisComplete?: boolean;
   }>,
   now = Date.now(),
-): Promise<{ results: JobWatchResult[]; newCount: number }> {
+): Promise<{ results: JobWatchResult[]; runResults: JobWatchResult[]; newResults: JobWatchResult[]; newCount: number }> {
   const existing = await getJobWatchResults();
   const byId = new Map(existing.map((result) => [result.id, result]));
   const activeJobs = jobs.filter((job) => !isExpiredJob(job, now));
+  const runIds = new Set<string>();
+  const newIds = new Set<string>();
   let newCount = 0;
 
   for (const job of activeJobs) {
     const id = resultIdentity(job);
+    runIds.add(id);
     const current = byId.get(id);
     const hasAiScore = job.aiAnalysisComplete === true
       && Number.isFinite(job.aiMatchScore)
@@ -220,6 +301,7 @@ export async function mergeJobWatchRun(
       continue;
     }
     newCount += 1;
+    newIds.add(id);
     byId.set(id, {
       id,
       watchIds: [task.id],
@@ -243,7 +325,12 @@ export async function mergeJobWatchRun(
 
   const results = [...byId.values()];
   await saveJobWatchResults(results);
-  return { results, newCount };
+  return {
+    results,
+    runResults: results.filter((result) => runIds.has(result.id)),
+    newResults: results.filter((result) => newIds.has(result.id)),
+    newCount,
+  };
 }
 
 export async function syncJobWatchAiScores(
@@ -311,4 +398,10 @@ export async function clearJobWatchDraft(): Promise<void> {
   await chrome.storage.local.remove(DRAFT_KEY);
 }
 
-export const JOB_WATCH_STORAGE_KEYS = [TASKS_KEY, RESULTS_KEY, DRAFT_KEY] as const;
+export const JOB_WATCH_STORAGE_KEYS = [
+  TASKS_KEY,
+  RESULTS_KEY,
+  DRAFT_KEY,
+  EMAIL_SETTINGS_KEY,
+  EMAIL_RECEIPTS_KEY,
+] as const;
