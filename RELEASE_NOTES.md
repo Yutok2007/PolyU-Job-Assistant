@@ -32,7 +32,7 @@ v2.0.0 加入需另行同意的電郵摘要，毋須開發者營運後端。使�
 - 電郵失敗不會刪除已成功擷取的本機職位，並會獨立顯示錯誤。
 - 除現有 AI 職位資料聲明外，另設可撤回的 Gmail 資料傳送同意。
 
-Gmail 推送需要發布者建立並綁定最終 Chrome 擴充功能 ID 的 Google Cloud OAuth 用戶端。原始碼中的 OAuth ID 只是無法運作的佔位符；測試或發布前必須使用 `POLYU_GMAIL_OAUTH_CLIENT_ID` 建置。Gmail API 啟用及公開 OAuth 驗證仍屬外部發布前置條件。
+Gmail 推送使用與最終 Chrome 擴充功能 ID 綁定的發布者 Google Cloud OAuth 用戶端。已簽入的清單包含此版本所需的公開 OAuth Client ID 與 Chrome Web Store 公開金鑰，但不包含 OAuth Client Secret。Gmail API 啟用及所需的公開 OAuth 驗證仍屬外部發布前置條件。
 
 ---
 
