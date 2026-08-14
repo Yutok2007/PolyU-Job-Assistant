@@ -1,6 +1,6 @@
 # Chrome Web Store privacy form answers
 
-These answers describe the v2.0.0 local build as of August 11, 2026. Recheck the final packaged version, injected Gmail OAuth client ID, OAuth consent-screen status, and public policy before submission.
+These answers describe the v2.0.1 local build as of August 14, 2026. Recheck the final packaged version, injected Gmail OAuth client ID, OAuth consent-screen status, and public policy before submission.
 
 ## Single purpose description
 

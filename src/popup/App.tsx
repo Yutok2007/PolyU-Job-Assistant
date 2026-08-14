@@ -3,7 +3,7 @@ import { BrandIcon } from "../components/BrandIcon";
 import { createTranslator } from "../i18n";
 import { isPolyUJobBoardUrl, isPolyUSignInUrl } from "../boardAccess";
 import { getPreferences, getPublicState, savePreferences } from "../storage";
-import { DEFAULT_PREFERENCES, DEFAULT_PROFILE, type Language, type Preferences, type StudentProfile } from "../types";
+import { DEFAULT_PREFERENCES, type Language, type Preferences } from "../types";
 import { useResolvedAppearance } from "../useResolvedAppearance";
 import { createJobWatchTranslator } from "../jobWatch/i18n";
 import { getJobWatchResults, getJobWatchTasks, JOB_WATCH_STORAGE_KEYS } from "../jobWatch/storage";
@@ -24,7 +24,6 @@ interface PageProbe {
 }
 
 export function App(): React.JSX.Element {
-  const [profile, setProfile] = useState<StudentProfile>(DEFAULT_PROFILE);
   const [preferences, setPreferences] = useState<Preferences>(DEFAULT_PREFERENCES);
   const [connection, setConnection] = useState<ConnectionState>("checking");
   const [detectedJobs, setDetectedJobs] = useState(0);
@@ -37,7 +36,7 @@ export function App(): React.JSX.Element {
   useEffect(() => {
     void getPreferences().then(setPreferences);
     void getPublicState()
-      .then((state) => { setProfile(state.profile); setPreferences(state.preferences); setVaultLocked(false); })
+      .then((state) => { setPreferences(state.preferences); setVaultLocked(false); })
       .catch(() => setVaultLocked(true));
     void checkConnection();
     const loadWatchSummary = async (): Promise<void> => {
@@ -60,7 +59,6 @@ export function App(): React.JSX.Element {
     document.documentElement.style.colorScheme = resolvedAppearance;
     document.title = createTranslator(preferences.language)("extensionName");
   }, [preferences.language, resolvedAppearance]);
-  const ready = Boolean(profile.major && (profile.skills.length || profile.interestedFields.length));
   const t = createTranslator(preferences.language);
   const watchT = createJobWatchTranslator(preferences.language);
 
@@ -161,7 +159,9 @@ export function App(): React.JSX.Element {
       <main className="body">
         <section className="card">
           <div className={`connection connection-${connection}`}>
-            <span className="connection-dot" aria-hidden="true" />
+            {connection === "connected"
+              ? <BrandIcon className="connection-mark" markOnly />
+              : <span className="connection-dot" aria-hidden="true" />}
             <div><h2 className="status-title">{t("connectionTitle")}</h2><p className="status-text">{connectionText}</p></div>
             {connection === "blocked" && <button className="mini-button" type="button" onClick={() => void checkConnection()}>{t("retryConnection")}</button>}
           </div>
@@ -169,8 +169,6 @@ export function App(): React.JSX.Element {
           <div className="divider" />
           {vaultLocked && <div className="vault-popup"><strong>{t("vaultLockedTitle")}</strong><span>{t("vaultLockedPopup")}</span><button className="mini-button" type="button" onClick={() => chrome.runtime.openOptionsPage()}>{t("unlockVault")}</button></div>}
           {vaultLocked && <div className="divider" />}
-          <div className="status-row"><div><h2 className="status-title">{t("profileTitle")}</h2><p className="status-text">{ready ? t("profileReady", { major: profile.major, count: profile.skills.length }) : t("profileNeedsSetup")}</p></div><span className={`pill ${ready ? "" : "incomplete"}`}>{ready ? t("ready") : t("setup")}</span></div>
-          <div className="divider" />
           <label className="toggle-row"><span><span className="toggle-label">{t("hideLowJobs")}</span><span className="status-text">{t("threshold", { threshold: preferences.hideThreshold })}</span></span><input type="checkbox" checked={preferences.filteringEnabled} onChange={() => void toggle()} /></label>
           <div className="actions"><button className="button" type="button" onClick={() => chrome.tabs.create({ url: "https://jobboard-sao.polyu.edu.hk/" })}>{t("openJobBoard")}</button><button className="button secondary" type="button" onClick={() => chrome.runtime.openOptionsPage()}>{t("profileAiSettings")}</button></div>
         </section>

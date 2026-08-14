@@ -1,3 +1,37 @@
+# PolyU Job Assistant v2.0.1
+
+> **Independent and unofficial / 獨立開發、非官方產品**
+>
+> PolyU Job Assistant is independently developed and is not affiliated with, endorsed by, or operated by The Hong Kong Polytechnic University.
+
+## English
+
+### A clearer Job Watch workflow and more focused popup
+
+Version 2.0.1 is a small usability and privacy-maintenance release. It keeps the v2.0.0 Gmail delivery architecture and permissions unchanged.
+
+- Add an accessible, multilingual Job Watch guide with direct navigation to Create, Schedule, Gmail delivery, and Review.
+- Add a compact four-stage Job Watch route bar with live task, Gmail, and result status.
+- Remove the redundant fixed-source information card from Job Watch.
+- Remove the duplicate Student Profile status card from the popup.
+- Replace the connected-state square with a text-free brand mark whose layered, reduced-motion-aware thinking animation contracts to a point and expands again.
+- Keep the current source tree and release package free of the maintainer's direct email address or test profile data; support continues through GitHub Issues.
+
+## 繁體中文
+
+### 更清晰的職位追蹤流程與更精簡的彈出視窗
+
+v2.0.1 是小型易用性及私隱維護更新，沿用 v2.0.0 的 Gmail 傳送架構及權限，沒有新增權限。
+
+- 新增支援三種語言及鍵盤操作的職位追蹤教學，可直接前往建立、排程、Gmail 傳送及清單檢視。
+- 新增四階段流程列，顯示追蹤、Gmail 及職位結果狀態。
+- 移除職位追蹤中重複的固定資料來源說明。
+- 移除彈出視窗中重複的學生資料狀態卡。
+- 連線成功標記改為無文字品牌圖形，以分層「思考」動畫收縮成點再舒展，並支援減少動態效果設定。
+- 目前原始碼及發布 ZIP 不包含維護者的直接電郵地址或測試用個人資料；問題回報改由 GitHub Issues 處理。
+
+---
+
 # PolyU Job Assistant v2.0.0
 
 > **Independent and unofficial / 獨立開發、非官方產品**
