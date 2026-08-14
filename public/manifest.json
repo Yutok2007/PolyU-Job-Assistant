@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extensionName__",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "__MSG_extensionDescription__",
   "default_locale": "en",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArRET79LxoPCx3gBNYz4hQlmxG6l2/zpekegyATRxIBbngp2t0HmcW58jLdF3y3ZEck/Np1DAaWnAcmDwzDwk1ciwuWZlXwnwhveZ1/1jXx/XfPNS/JLpaEpsWDXN9Z+FISW9bi+iMo4MSPdDTg6MrqmJFJnVSePOugcEb+SJybI0vvO87TTP4L08ECs92iDyOSo2PNE7+cXD/O4VXLh5i7WVlGB3C0XSJY0eS6KpnNEwHb0DJ3QiPl2dP/y/bDtv5n2Bq14t/Vubi6N4HPFokM5BJKy0WOAulWZ1FPmy0wp/9g8leOC66ziUFPV6I8f64dl1EYbk2VSRydkK6DYEwwIDAQAB",

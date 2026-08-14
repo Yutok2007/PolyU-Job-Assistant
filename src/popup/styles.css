@@ -14,7 +14,6 @@ button { font: inherit; cursor: pointer; }
 .subtitle { margin: 2px 0 0; color: #bcd2e4; font-size: 10px; }
 .body { margin: -28px 14px 14px; }
 .card { padding: 17px; border: 1px solid #dde5ee; border-radius: 16px; background: #fff; box-shadow: 0 10px 30px rgba(25,51,78,.12); }
-.status-row { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
 .connection { display: grid; grid-template-columns: 10px 1fr auto; align-items: start; gap: 9px; }
 .connection-dot { width: 9px; height: 9px; margin-top: 3px; border-radius: 50%; background: #9aa7b5; box-shadow: 0 0 0 3px #eef1f4; }
 .connection-connected .connection-dot { background: #15917e; box-shadow: 0 0 0 3px #def4ef; }
@@ -28,8 +27,6 @@ button { font: inherit; cursor: pointer; }
 .vault-popup .mini-button { grid-column: 2; grid-row: 1; }
 .status-title { margin: 0; font-size: 13px; }
 .status-text { margin: 4px 0 0; color: #758397; font-size: 10px; line-height: 1.4; }
-.pill { border-radius: 99px; padding: 5px 8px; background: #e7f7f3; color: #127165; font-size: 10px; font-weight: 800; }
-.pill.incomplete { background: #fff2d9; color: #7b5b18; }
 .divider { height: 1px; margin: 15px 0; background: #e7ecf2; }
 .toggle-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .toggle-label { font-size: 11px; font-weight: 750; }
@@ -98,16 +95,41 @@ body {
   background: #fff;
   box-shadow: none;
 }
-.connection { grid-template-columns: 8px 1fr auto; }
+.connection { grid-template-columns: 18px 1fr auto; }
 .connection-dot {
   width: 7px;
   height: 7px;
   border-radius: 1px;
   box-shadow: none;
 }
-.connection-connected .connection-dot {
-  background: #171717;
-  box-shadow: none;
+.connection-mark {
+  display: block;
+  width: 18px;
+  height: 18px;
+  margin-top: -2px;
+  overflow: visible;
+  border: 0;
+  background: transparent;
+}
+.connection-mark .brand-icon-shell,
+.connection-mark .brand-icon-corners,
+.connection-mark .brand-icon-shadow,
+.connection-mark .brand-icon-core {
+  transform-box: view-box;
+  transform-origin: 90px 90px;
+  will-change: transform;
+}
+.connection-mark .brand-icon-shell {
+  animation: connection-thinking-shell 1.95s cubic-bezier(.65, 0, .2, 1) infinite;
+}
+.connection-mark .brand-icon-corners {
+  animation: connection-thinking-corners 1.95s cubic-bezier(.65, 0, .2, 1) infinite;
+}
+.connection-mark .brand-icon-shadow {
+  animation: connection-thinking-shadow 1.95s cubic-bezier(.65, 0, .2, 1) infinite;
+}
+.connection-mark .brand-icon-core {
+  animation: connection-thinking-core 1.95s cubic-bezier(.65, 0, .2, 1) infinite;
 }
 .connection-login .connection-dot,
 .connection-blocked .connection-dot {
@@ -137,17 +159,6 @@ body {
 }
 .vault-popup { color: #651c28; }
 .vault-popup span { color: #76545a; }
-.pill {
-  border: 1px solid #171717;
-  border-radius: 1px;
-  background: #171717;
-  color: #fff;
-}
-.pill.incomplete {
-  border-color: #a6192e;
-  background: #fff;
-  color: #a6192e;
-}
 .divider { background: #d4d0ca; }
 .toggle-label { color: #171717; }
 .toggle-row input { accent-color: #a6192e; }
@@ -205,6 +216,35 @@ input:focus-visible {
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { transition: none !important; }
+  .connection-mark * { animation: none !important; }
+}
+
+@keyframes connection-thinking-shell {
+  0%, 12%, 100% { transform: scale(1) rotate(0deg); }
+  34%, 45% { transform: scale(.035) rotate(42deg); }
+  72% { transform: scale(1.08) rotate(90deg); }
+  86% { transform: scale(.96) rotate(90deg); }
+}
+
+@keyframes connection-thinking-corners {
+  0%, 16%, 100% { transform: scale(1) rotate(0deg); }
+  38%, 48% { transform: scale(.025) rotate(-38deg); }
+  76% { transform: scale(1.12) rotate(-90deg); }
+  89% { transform: scale(.95) rotate(-90deg); }
+}
+
+@keyframes connection-thinking-shadow {
+  0%, 9%, 100% { transform: scale(1) rotate(0deg); }
+  31%, 45% { transform: scale(.045) rotate(45deg); }
+  65% { transform: scale(1.1) rotate(90deg); }
+  82% { transform: scale(.97) rotate(90deg); }
+}
+
+@keyframes connection-thinking-core {
+  0%, 6%, 100% { transform: scale(1) rotate(0deg); }
+  28%, 43% { transform: scale(.055) rotate(45deg); }
+  61% { transform: scale(1.14) rotate(90deg); }
+  79% { transform: scale(.98) rotate(90deg); }
 }
 
 /* Readability pass */
@@ -238,10 +278,6 @@ body { width: 370px; }
 .vault-popup span {
   font-size: 11px;
   line-height: 1.5;
-}
-.pill {
-  padding: 6px 9px;
-  font-size: 11px;
 }
 .toggle-label { font-size: 13px; }
 .button {
@@ -289,10 +325,6 @@ body { width: 370px; }
   border-color: #d7d2cb;
   background: #1c1c1e;
   color: #f5f2ed;
-}
-:root[data-theme="dark"] .pill.incomplete {
-  background: #1c1c1e;
-  color: #efb7c0;
 }
 :root[data-theme="dark"] .watch-summary {
   border-color: #4a4845;

@@ -38,6 +38,11 @@ import type {
   JobWatchTask,
 } from "../jobWatch/types";
 import type { JobCategory, Language } from "../types";
+import {
+  getJobWatchGuideCopy,
+  JobWatchGuideDialog,
+  type JobWatchGuideTarget,
+} from "./JobWatchGuideDialog";
 
 interface JobWatchPanelProps {
   language: Language;
@@ -88,6 +93,7 @@ export function JobWatchPanel({
 }: JobWatchPanelProps): React.JSX.Element {
   const t = createJobWatchTranslator(language);
   const generalT = createTranslator(language);
+  const guideCopy = getJobWatchGuideCopy(language);
   const [tasks, setTasks] = useState<JobWatchTask[]>([]);
   const [results, setResults] = useState<JobWatchResult[]>([]);
   const [form, setForm] = useState<WatchForm>({ ...EMPTY_FORM });
@@ -108,6 +114,7 @@ export function JobWatchPanel({
   const [emailConnection, setEmailConnection] = useState<JobWatchEmailConnection>({ configured: false, connected: false });
   const [emailBusy, setEmailBusy] = useState(false);
   const [emailNotice, setEmailNotice] = useState("");
+  const [guideOpen, setGuideOpen] = useState(false);
 
   async function reload(preferDraft = false): Promise<void> {
     const [nextTasks, nextResults, draft, nextEmailSettings, nextEmailConnection] = await Promise.all([
@@ -165,6 +172,17 @@ export function JobWatchPanel({
   function resetForm(): void {
     setForm({ ...EMPTY_FORM });
     setFormError("");
+  }
+
+  function navigateToSection(target: JobWatchGuideTarget): void {
+    setGuideOpen(false);
+    window.requestAnimationFrame(() => {
+      const section = document.getElementById(`job-watch-${target}`);
+      if (!section) return;
+      const reduceMotion = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+      section.scrollIntoView({ behavior: reduceMotion ? "auto" : "smooth", block: "start" });
+      section.focus({ preventScroll: true });
+    });
   }
 
   function editTask(task: JobWatchTask): void {
@@ -401,6 +419,12 @@ export function JobWatchPanel({
           <h2>{t("title")}</h2>
           <p>{t("description")}</p>
         </div>
+        <div className="watch-hero-actions">
+          <button className="watch-guide-trigger" type="button" onClick={() => setGuideOpen(true)}>
+            <span aria-hidden="true">?</span>
+            {guideCopy.openGuide}
+          </button>
+        </div>
         <div className="watch-timeline">
           <span className="watch-timeline-dot" aria-hidden="true" />
           <span>{t("nextRun")}</span>
@@ -414,6 +438,25 @@ export function JobWatchPanel({
         <p className="watch-requirements">{t("requirements")}</p>
       </section>
 
+      <nav className="watch-route" aria-label={guideCopy.routeLabel}>
+        {guideCopy.steps.map((step, index) => {
+          const status = step.target === "create"
+            ? (form.id ? t("editWatch") : t("filterRules"))
+            : step.target === "schedule"
+              ? `${tasks.length} · ${t("tasks")}`
+              : step.target === "delivery"
+                ? (emailConnection.connected ? t("gmailConnected") : t("gmailDisconnected"))
+                : `${results.length} · ${t("trackedJobs")}`;
+          return (
+            <button type="button" key={step.target} onClick={() => navigateToSection(step.target)}>
+              <span className="watch-route-index" aria-hidden="true">{String(index + 1).padStart(2, "0")}</span>
+              <span className="watch-route-copy"><strong>{step.shortTitle}</strong><small>{status}</small></span>
+              <span className="watch-route-arrow" aria-hidden="true">↓</span>
+            </button>
+          );
+        })}
+      </nav>
+
       {hasDraft && (
         <div className="watch-draft">
           <span className="watch-draft-mark" aria-hidden="true">→</span>
@@ -421,9 +464,9 @@ export function JobWatchPanel({
         </div>
       )}
 
-      <section className="watch-editor">
+      <section id="job-watch-create" className="watch-editor" tabIndex={-1}>
         <div className="watch-section-head">
-          <div><p className="watch-kicker">01 · Filter</p><h3>{form.id ? t("editWatch") : t("createWatch")}</h3></div>
+          <div><p className="watch-kicker">{guideCopy.steps[0].code}</p><h3>{form.id ? t("editWatch") : t("createWatch")}</h3></div>
         </div>
         <div className="watch-form-grid">
           <label className="field">
@@ -435,15 +478,6 @@ export function JobWatchPanel({
             <input value={form.accountAlias} onChange={(event) => setForm({ ...form, accountAlias: event.target.value })} />
             <span className="help">{t("accountAliasHelp")}</span>
           </label>
-
-          <div className="watch-source-plate full">
-            <div>
-              <span className="field-label">{t("dataSource")}</span>
-              <strong>{t("fixedSource")}</strong>
-              <p>{t("fixedSourceHelp")}</p>
-            </div>
-            <code>{POLYU_JOB_LIST_URL}</code>
-          </div>
 
           <div className="watch-filter-panel full">
             <div className="watch-filter-heading">
@@ -543,9 +577,9 @@ export function JobWatchPanel({
         </div>
       </section>
 
-      <section className="watch-tasks">
+      <section id="job-watch-schedule" className="watch-tasks" tabIndex={-1}>
         <div className="watch-section-head">
-          <div><p className="watch-kicker">02 · Schedule</p><h3>{t("tasks")}</h3></div>
+          <div><p className="watch-kicker">{guideCopy.steps[1].code}</p><h3>{t("tasks")}</h3></div>
           {notice && <span className="watch-notice">{notice}</span>}
         </div>
         {!tasks.length ? <div className="watch-empty">{t("noTasks")}</div> : (
@@ -584,10 +618,10 @@ export function JobWatchPanel({
         )}
       </section>
 
-      <section className="watch-email">
+      <section id="job-watch-delivery" className="watch-email" tabIndex={-1}>
         <div className="watch-section-head">
           <div>
-            <p className="watch-kicker">Delivery · Gmail</p>
+            <p className="watch-kicker">{guideCopy.steps[2].code} · Gmail</p>
             <h3>{t("emailTitle")}</h3>
             <p>{t("emailDescription")}</p>
           </div>
@@ -678,9 +712,9 @@ export function JobWatchPanel({
         </div>
       </section>
 
-      <section className="watch-results">
+      <section id="job-watch-review" className="watch-results" tabIndex={-1}>
         <div className="watch-section-head">
-          <div><p className="watch-kicker">03 · Review</p><h3>{t("localList")}</h3><p>{t("localListDescription")}</p></div>
+          <div><p className="watch-kicker">{guideCopy.steps[3].code}</p><h3>{t("localList")}</h3><p>{t("localListDescription")}</p></div>
         </div>
         <div className="watch-result-controls">
           <input className="watch-search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder={t("searchResults")} />
@@ -824,6 +858,14 @@ export function JobWatchPanel({
         )}
         <div className="watch-local-note"><strong>{t("futureEmail")}</strong><span>{t("privacyFooter")}</span></div>
       </section>
+
+      {guideOpen && (
+        <JobWatchGuideDialog
+          language={language}
+          onClose={() => setGuideOpen(false)}
+          onNavigate={navigateToSection}
+        />
+      )}
     </div>
   );
 }
