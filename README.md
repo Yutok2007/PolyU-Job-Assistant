@@ -2,6 +2,10 @@
 
 A local-first Chrome extension that extracts credible job postings from the PolyU Job Board, ranks them against a student profile, hides low-match jobs, and optionally uses DeepSeek, OpenAI, or Gemini for richer analysis and natural-language search.
 
+## Product specification
+
+See [PROJECT_OVERVIEW.md](./PROJECT_OVERVIEW.md) for the complete product overview, interaction trees, data and permission boundaries, failure paths, code map, and acceptance-test matrix for v2.0.1.
+
 ## Included
 
 - Manifest V3 extension built with React and TypeScript
